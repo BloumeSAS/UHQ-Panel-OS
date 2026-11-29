@@ -34,9 +34,12 @@ services:
       retries: 5
 
   app:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    # Image publiée par la CI à chaque version (Docker Hub ; miroir : ghcr.io/bloumesas/uhq-panel-os).
+    # Aucun build sur le serveur. Après une release, attendre la fin de la CI GitHub avant de redéployer.
+    # Construire depuis les sources à la place : remplacer ces 2 lignes par
+    #   build: { context: ., dockerfile: Dockerfile }
+    image: bloumesas/uhq-panel-os:latest
+    pull_policy: always
     restart: unless-stopped
     depends_on:
       db:
