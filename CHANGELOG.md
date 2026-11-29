@@ -4,6 +4,11 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.17.x
 
+### v2.17.3 — Nodes 1.3.0 : installation suivie, IPv6 sur le lien, diagnostic
+- Addon Nodes 1.3.0 : installation suivie dans le panel (retirée si annulée), indicateur d'attente, repli IPv6 « sur le lien » plus robuste, diagnostic réseau, graphiques interactifs.
+- Vidéo de l'addon Nodes ajoutée.
+- [UHQ Panel OS v2.17.3](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.3)
+
 ### v2.17.2 — Nodes 1.2.0 : installation depuis la page, adresse automatique, vérifications
 - Addon Nodes 1.2.0 : commande d'installation affichée directement (plus de fenêtre), adresse du panel détectée automatiquement, vérifications du serveur avant installation, questions (nom, port), réinstallation qui reprend la node existante.
 - [UHQ Panel OS v2.17.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.2)

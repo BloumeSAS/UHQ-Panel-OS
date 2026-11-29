@@ -329,7 +329,7 @@
   {
     "name": "Nodes",
     "slug": "nodes",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "description": "Transformez vos serveurs IPv4 / IPv6 en proxies : installation en une commande (Docker), toutes les IP d'un /64 IPv6 et les IPv4 supplémentaires, supervision, redémarrage, arrêt et mise à jour à distance, catégorie dédiée dans le pool.",
     "icon": "Server",
     "free": true,
