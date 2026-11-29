@@ -101,7 +101,11 @@ export async function fetchPublicText(startUrl: string): Promise<string> {
 const HELPER = '/usr/local/bin/uhq-vpn-helper';
 /** Démarrages (essais) simultanés autorisés au-delà du plafond de tunnels actifs. */
 const PROBE_EXTRA = 4;
-/** Plafond de tunnels simultanés (réglage vpnMaxTunnels). OpenVPN reste limité à 100 en plus (emplacements de routage). */
+/** Emplacements OpenVPN (tunnel noyau) : périphérique uvpnN, table de routage OVPN_TABLE+N, règle de priorité OVPN_PRIO+N. */
+const OVPN_SLOTS = 2000;
+const OVPN_TABLE = 10000;
+const OVPN_PRIO = 20000;
+/** Plafond de tunnels simultanés (réglage vpnMaxTunnels). OpenVPN : OVPN_SLOTS emplacements de routage au plus. */
 export const MAX_TUNNELS = 5000;
 /** Commande privilégiée : uniquement l'aide validée (sudo), jamais un binaire arbitraire. */
 const helper = (args: string[], timeout = 8000) => run('sudo', ['-n', HELPER, ...args], timeout);
@@ -437,7 +441,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    */
   private async reconcile() {
     const caps = await this.capabilities();
-    // Plafond : 5000 tunnels ; parmi eux, 100 OpenVPN au plus (tables de routage 200-299, périphériques de l'aide privilégiée).
+    // Plafond : 5000 tunnels ; parmi eux, OVPN_SLOTS OpenVPN au plus (une table de routage + un périphérique chacun).
     const max = Math.min(MAX_TUNNELS, Math.max(0, this.settings.getNumber('vpnMaxTunnels')));
     const rotateMs = Math.max(0, this.settings.getNumber('vpnRotateMinutes')) * 60_000;
     const rotatePct = Math.min(100, Math.max(1, this.settings.getNumber('vpnRotatePercent') || 34));
@@ -504,7 +508,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const full = up >= max;
     // Plein : on continue seulement à DÉCOUVRIR des vivants (jamais essayés) avec la marge d'essais ; sinon on remplit les emplacements libres.
     const probeBudget = (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting;
-    const free = Math.min(probeBudget, 12); // démarrages par passage (15 s) : 100 tunnels prêts en ~2 min
+    // Démarrages par passage (15 s) : proportionnels au plafond (500 tunnels → 40 par passage), sinon des centaines de VPN mettent des heures à démarrer.
+    const free = Math.min(probeBudget, Math.max(12, Math.min(80, Math.ceil(max / 12))));
     if (free > 0 && max > 0) {
       const picks = eligible()
         .filter((r) => !full || (tier(r) >= 1 && tier(r) <= 2))
@@ -523,11 +528,11 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           } else {
             t.config = config;
           }
-          // OpenVPN seul a besoin d'un emplacement de routage (100 max : tables 200-299, périphériques uvpn0-99) ; attribué à CHAQUE démarrage
+          // OpenVPN seul a besoin d'un emplacement de routage (OVPN_SLOTS max) ; attribué à CHAQUE démarrage
           // (un ancien numéro pouvait être repris entre-temps). WireGuard / V2Ray / SSH (sing-box) n'en utilisent pas : pas de limite de 100.
           if (t.kind === 'openvpn') {
             t.slot = this.freeSlot();
-            if (t.slot > 99) continue;
+            if (t.slot >= OVPN_SLOTS) continue;
           } else t.slot = -1;
           void this.start(t, r.country, max);
         }
@@ -631,7 +636,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
 
   private async startOpenVpn(t: Tunnel) {
     const dev = `uvpn${t.slot}`;
-    const table = 200 + t.slot;
+    const table = OVPN_TABLE + t.slot;
     const file = path.join(this.dir, `${t.id}.ovpn`);
     fs.writeFileSync(file, t.config, { mode: 0o600 });
     const proc = spawn('sudo', ['-n', HELPER, 'openvpn', t.id, dev], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -664,7 +669,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const addr = (os.networkInterfaces()[dev] ?? []).find((i) => i.family === 'IPv4')?.address;
     if (!addr) throw new Error('adresse du tunnel introuvable');
     t.tunIp = addr;
-    const r1 = await helper(['rule-add', addr, String(table), String(1000 + t.slot)]);
+    const r1 = await helper(['rule-add', addr, String(table), String(OVPN_PRIO + t.slot)]);
     const r2 = await helper(['route-add', dev, String(table)]);
     if (!r1.ok || !r2.ok) throw new Error(`routage : ${(r1.out || r2.out).slice(0, 120)}`);
     const { server, port } = await startSocksServer(addr);
@@ -740,8 +745,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       if (proc.exitCode === null) proc.kill('SIGKILL');
     }
     if (t.kind === 'openvpn' && t.tunIp) {
-      await helper(['rule-del', t.tunIp, String(200 + t.slot), String(1000 + t.slot)]);
-      await helper(['flush', String(200 + t.slot)]);
+      await helper(['rule-del', t.tunIp, String(OVPN_TABLE + t.slot), String(OVPN_PRIO + t.slot)]);
+      await helper(['flush', String(OVPN_TABLE + t.slot)]);
       t.tunIp = undefined;
     }
     for (const ext of ['ovpn', 'json']) fs.rm(path.join(this.dir, `${id}.${ext}`), { force: true }, () => undefined);

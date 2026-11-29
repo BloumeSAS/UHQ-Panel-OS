@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
-import { Socket } from 'net';
+import { Socket, isIP } from 'net';
 import { PrismaService } from '../../database/prisma.service';
 import { SettingsService } from '../../config/settings.service';
 import { performHandshake, tcpConnect } from '../proxy-engine/handshake';
@@ -420,28 +420,39 @@ export class CheckerService implements OnModuleInit {
    * The exit country is whatever IP actually reaches ip-api — the real one.
    */
   private async probeExitCountry(proxy: UpstreamProxy): Promise<string | null> {
+    const cc = await this.probeExitCountryVia(proxy, 'ip-api.com', '/line?fields=countryCode');
+    if (cc) return cc;
+    // Sortie IPv6 (node, VPN) : ip-api.com n'a pas d'IPv6. IP de sortie lue sur un service double pile, pays demandé directement.
+    const ip = await this.probeExitCountryVia(proxy, 'api64.ipify.org', '/');
+    if (!ip || !isIP(ip)) return null;
+    const geo: any = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=countryCode`, { signal: AbortSignal.timeout(5000) })
+      .then((r) => r.json())
+      .catch(() => null);
+    return /^[A-Z]{2}$/.test(String(geo?.countryCode ?? '')) ? geo.countryCode : null;
+  }
+
+  /** GET http://<host><path> à travers le proxy ; renvoie le 1er mot du corps (code pays ou IP), ou null. */
+  private async probeExitCountryVia(proxy: UpstreamProxy, host: string, pathQ: string): Promise<string | null> {
     let socket: Socket | null = null;
     try {
       socket = await tcpConnect(proxy.ip, proxy.port, this.timeoutMs);
       const proto = (proxy.protocol || 'http').toLowerCase();
       let request: string;
       if (proto === 'http') {
-        request =
-          'GET http://ip-api.com/line?fields=countryCode HTTP/1.1\r\n' +
-          'Host: ip-api.com\r\nUser-Agent: uhq-checker\r\nConnection: close\r\n\r\n';
+        const auth = proxy.auth ? `Proxy-Authorization: Basic ${Buffer.from(proxy.auth, 'utf8').toString('base64')}\r\n` : '';
+        request = `GET http://${host}${pathQ} HTTP/1.1\r\nHost: ${host}\r\n${auth}User-Agent: uhq-checker\r\nConnection: close\r\n\r\n`;
       } else {
-        await performHandshake(socket, proxy, 'ip-api.com:80', this.timeoutMs);
-        request =
-          'GET /line?fields=countryCode HTTP/1.1\r\n' +
-          'Host: ip-api.com\r\nUser-Agent: uhq-checker\r\nConnection: close\r\n\r\n';
+        await performHandshake(socket, proxy, `${host}:80`, this.timeoutMs);
+        request = `GET ${pathQ} HTTP/1.1\r\nHost: ${host}\r\nUser-Agent: uhq-checker\r\nConnection: close\r\n\r\n`;
       }
       socket.write(Buffer.from(request, 'latin1'));
       const resp = await this.collectResponse(socket, this.timeoutMs);
       if (!/^HTTP\/\d\.\d\s+200/.test(resp)) return null;
       const idx = resp.indexOf('\r\n\r\n');
       const body = idx >= 0 ? resp.slice(idx + 4).trim() : '';
-      const cc = (body.split(/\s+/)[0] || '').toUpperCase();
-      return /^[A-Z]{2}$/.test(cc) ? cc : null;
+      const word = body.split(/\s+/)[0] || '';
+      if (host === 'ip-api.com') return /^[A-Z]{2}$/i.test(word) ? word.toUpperCase() : null;
+      return word || null;
     } catch {
       return null;
     } finally {

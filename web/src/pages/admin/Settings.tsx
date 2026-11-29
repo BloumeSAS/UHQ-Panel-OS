@@ -1907,7 +1907,7 @@ function ExtensionsTab() {
 
 interface NodesSettings {
   publicUrl: string; addonUrl: string; defaultPort: number; ipv6Count: number; rotationLines: boolean; restrictToPanel: boolean;
-  extraAllowedIps: string; autoUpdate: boolean; offlineAfterSec: number; v6FallbackV4: boolean; agentVersion?: string;
+  extraAllowedIps: string; autoUpdate: boolean; offlineAfterSec: number; v6FallbackV4: boolean; sharedCategory?: string; agentVersion?: string;
   autoPublicUrl?: string; autoAddonUrl?: string; agentBase?: string | null;
 }
 
@@ -1958,9 +1958,12 @@ function NodesSettingsCard() {
       <div className="rounded-md border bg-muted/20 p-3 space-y-3">
         <div className="flex flex-wrap gap-4">
           <F label={t('settings.extNodesPort')}><Input type="number" min={1024} max={65535} className="w-32" value={s.defaultPort} onChange={(e) => set('defaultPort', Number(e.target.value) || 0)} /></F>
-          <F label={t('settings.extNodesIpv6Count')}><Input type="number" min={0} max={5000} className="w-32" value={s.ipv6Count} onChange={(e) => set('ipv6Count', Math.max(0, Math.min(5000, Number(e.target.value) || 0)))} /></F>
+          <F label={t('settings.extNodesIpv6Count')}><Input type="number" min={0} max={50000} className="w-32" value={s.ipv6Count} onChange={(e) => set('ipv6Count', Math.max(0, Math.min(50000, Number(e.target.value) || 0)))} /></F>
           <F label={t('settings.extNodesOffline')}><Input type="number" min={15} max={600} className="w-32" value={s.offlineAfterSec} onChange={(e) => set('offlineAfterSec', Number(e.target.value) || 30)} /></F>
         </div>
+        <F label={t('settings.extNodesShared')} hint={t('settings.extNodesSharedHint')}>
+          <Input value={s.sharedCategory ?? ''} onChange={(e) => set('sharedCategory', e.target.value)} placeholder="Nodes IPv6" className="max-w-xs" />
+        </F>
         {sw('rotationLines', t('settings.extNodesRotation'), t('settings.extNodesRotationHint'))}
         {sw('v6FallbackV4', t('settings.extNodesFallback'), t('settings.extNodesFallbackHint'))}
         {sw('autoUpdate', t('settings.extNodesAutoUpdate'), t('settings.extNodesAutoUpdateHint'))}

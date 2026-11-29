@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { lookup, Resolver } from 'dns/promises';
-import { connect } from 'net';
+import { connect, isIP } from 'net';
 import { randomBytes } from 'crypto';
 import { statfsSync } from 'fs';
 import { PrismaService } from '../../database/prisma.service';
@@ -424,7 +424,8 @@ export class SystemService {
     }
     const port = acc.port ?? poolPort ?? this.enginePort;
     const auth = Buffer.from(`${acc.username}:${acc.password}`).toString('base64');
-    const target = 'http://ip-api.com/json/?fields=status,query,country,countryCode,isp';
+    // Cible joignable en IPv4 ET en IPv6 (ip-api.com n'a pas d'IPv6 : une sortie IPv6 — node, VPN — échouait toujours).
+    const target = 'http://api64.ipify.org/?format=json';
     const t0 = Date.now();
 
     const raw = await new Promise<{ head: string; body: string } | { error: string }>((resolve) => {
@@ -436,7 +437,7 @@ export class SystemService {
       };
       s.setTimeout(20_000, () => fin({ error: 'timeout' }));
       s.once('connect', () =>
-        s.write(`GET ${target} HTTP/1.0\r\nHost: ip-api.com\r\nProxy-Authorization: Basic ${auth}\r\nUser-Agent: uhq-panel-test\r\nConnection: close\r\n\r\n`),
+        s.write(`GET ${target} HTTP/1.0\r\nHost: api64.ipify.org\r\nProxy-Authorization: Basic ${auth}\r\nUser-Agent: uhq-panel-test\r\nConnection: close\r\n\r\n`),
       );
       s.on('data', (d) => {
         buf = Buffer.concat([buf, d]);
@@ -460,12 +461,16 @@ export class SystemService {
     } catch {
       /* corps illisible */
     }
-    if (!info || info.status !== 'success') return { ok: false, ms, status, port, error: 'badresponse' };
+    if (!info || typeof info.ip !== 'string' || !isIP(info.ip)) return { ok: false, ms, status, port, error: 'badresponse' };
+    // Pays / FAI de l'IP de sortie : demandés directement par le panel (hors proxy, IPv4 et IPv6 acceptées).
+    const geo: any = await fetch(`http://ip-api.com/json/${encodeURIComponent(info.ip)}?fields=country,countryCode,isp`, { signal: AbortSignal.timeout(5000) })
+      .then((r) => r.json())
+      .catch(() => null);
 
     await this.prisma.setting
       .upsert({ where: { key: TESTED_KEY }, create: { key: TESTED_KEY, value: '1' }, update: { value: '1' } })
       .catch(() => undefined);
-    return { ok: true, ms, status, port, ip: info.query, country: info.country, countryCode: info.countryCode, isp: info.isp };
+    return { ok: true, ms, status, port, ip: info.ip, country: geo?.country ?? null, countryCode: geo?.countryCode ?? null, isp: geo?.isp ?? null };
   }
 
   // ───────────────────────────── État public ─────────────────────────────

@@ -10,7 +10,7 @@ import { PrismaService } from '../../database/prisma.service';
 const NODE_ID = /^[a-z0-9]{8,40}$/i;
 /** Étiquette posée sur chaque ligne d'une node : `node:<id>,egress:<ip>`. */
 const tagOf = (nodeId: string, egress: string) => `node:${nodeId},egress:${egress}`;
-const MAX_LINES = 20_000;
+const MAX_LINES = 60_000;
 
 interface SyncLine {
   url: string;
@@ -46,7 +46,18 @@ export class NodesController {
 
   /** Crée la catégorie DÉDIÉE d'une node (nom rendu unique). Checker désactivé : la santé est suivie par l'addon (node en ligne ou non). */
   @Post('category')
-  async category(@Body() body: { nodeId?: string; name?: string; color?: string }) {
+  async category(@Body() body: { nodeId?: string; name?: string; color?: string; shared?: boolean }) {
+    if (body?.shared) {
+      // Catégorie COMMUNE à plusieurs nodes : réutilisée telle quelle si elle existe, sinon créée (checker désactivé).
+      const name = String(body?.name ?? '').replace(/[^\p{L}\p{N} ._()\-#]/gu, '').trim().slice(0, 60);
+      if (!name) throw new BadRequestException('Nom de catégorie requis');
+      if (!(await this.prisma.proxyPool.findUnique({ where: { name } }))) {
+        await this.prisma.proxyPool.create({
+          data: { name, color: '#0ea5e9', description: "Catégorie commune des nodes — gérée par l'addon Nodes.", checkerEnabled: false },
+        });
+      }
+      return { status: 'success', name };
+    }
     const nodeId = this.nodeId(body?.nodeId);
     const base = String(body?.name ?? '').replace(/[^\p{L}\p{N} ._()\-#]/gu, '').trim().slice(0, 60) || `Node ${nodeId.slice(0, 6)}`;
     let name = base;

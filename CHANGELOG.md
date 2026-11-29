@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.18.x
+
+### v2.18.0 — Nodes 1.5.0, 2000 tunnels OpenVPN, test IPv6
+- Addon Nodes 1.5.0 : rotation d'IP à chaque connexion, jusqu'à 50 000 IPv6, option « Lignes IPv4 », catégorie commune, badge de mise à jour, agent plus rapide.
+- VPN : jusqu'à 2000 tunnels OpenVPN simultanés (avant : 100).
+- Test d'un compte ou d'un proxy : compatible avec les sorties IPv6.
+- [UHQ Panel OS v2.18.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.18.0)
+
 ## v2.17.x
 
 ### v2.17.6 — Nodes 1.4.1 : IPv6 stable

@@ -2,17 +2,17 @@
 # Aide privilégiée du module VPN (lancée via `sudo`, seule commande autorisée à l'utilisateur « app »).
 # Elle n'accepte que des sous-commandes précises avec des arguments VALIDÉS : le serveur Node (non-root) ne peut donc pas s'en servir pour
 # exécuter autre chose qu'OpenVPN sur un fichier de configuration de son dossier de données, ni modifier autre chose que les règles de
-# routage des tunnels (tables 200-299).
+# routage des tunnels (tables 10000-11999, priorités 20000-21999).
 set -eu
 DIR="${VPN_DIR:-/app/data/vpn}"
 cmd="${1:-}"
 [ -n "$cmd" ] && shift || true
 
 is_id()    { printf '%s' "$1" | grep -Eq '^[0-9a-fA-F-]{36}$'; }
-is_dev()   { printf '%s' "$1" | grep -Eq '^uvpn[0-9]{1,3}$'; }
+is_dev()   { printf '%s' "$1" | grep -Eq '^uvpn[0-9]{1,4}$'; }
 is_ip()    { printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; }
-is_table() { printf '%s' "$1" | grep -Eq '^2[0-9]{2}$'; }
-is_prio()  { printf '%s' "$1" | grep -Eq '^1[0-9]{3}$'; }
+is_table() { printf '%s' "$1" | grep -Eq '^1[01][0-9]{3}$'; }
+is_prio()  { printf '%s' "$1" | grep -Eq '^2[01][0-9]{3}$'; }
 
 case "$cmd" in
   openvpn)
@@ -72,7 +72,7 @@ case "$cmd" in
     exec ip route flush table "$1"
     ;;
   probe)
-    ip rule add from 203.0.113.250 lookup 299 priority 1999 && ip rule del from 203.0.113.250 lookup 299 priority 1999
+    ip rule add from 203.0.113.250 lookup 11999 priority 21999 && ip rule del from 203.0.113.250 lookup 11999 priority 21999
     ;;
   *)
     echo "commande inconnue" >&2; exit 2
