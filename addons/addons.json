@@ -325,5 +325,37 @@
       "Réglages dans Paramètres → Extensions"
     ],
     "bundlePort": 3110
+  },
+  {
+    "name": "Nodes",
+    "slug": "nodes",
+    "version": "1.0.0",
+    "description": "Transformez vos serveurs IPv4 / IPv6 en proxies : installation en une commande (Docker), toutes les IP d'un /64 IPv6 et les IPv4 supplémentaires, supervision, redémarrage, arrêt et mise à jour à distance, catégorie dédiée dans le pool.",
+    "icon": "Server",
+    "free": true,
+    "official": true,
+    "license": "MIT",
+    "author": {
+      "name": "Bloume SAS",
+      "url": "https://bloume.fr"
+    },
+    "repository": "https://github.com/BloumeSAS/UHQ-Addon-Nodes",
+    "homepage": "https://uhq-panel-os-docs.bloume.fr/addons/official/nodes",
+    "tags": [
+      "nodes",
+      "ipv6",
+      "ipv4",
+      "servers",
+      "proxy"
+    ],
+    "features": [
+      "Installation d'une node en une commande (Docker de A à Z)",
+      "Toutes les IP d'un /64 IPv6 + IPv4 supplémentaires",
+      "Une ligne par IP dans le pool + lignes rotatives",
+      "Supervision : CPU, RAM, disque, connexions, trafic, journaux",
+      "Redémarrage, arrêt, mise à jour (manuelle ou automatique) à distance",
+      "Catégorie dédiée créée à la demande ; réglages dans Paramètres → Extensions"
+    ],
+    "bundlePort": 3111
   }
 ]

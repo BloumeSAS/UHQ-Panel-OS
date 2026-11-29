@@ -292,6 +292,8 @@ export class PanelMonitoringController {
         country: p.country,
         country_format: p.countryFormat,
         provider: p.provider,
+        // Addon Nodes : IP de SORTIE de la ligne (l'hôte/port affiché est celui de la node).
+        egress: p.provider === 'Node' ? /(?:^|,)egress:([^,]+)/.exec(p.tags ?? '')?.[1] ?? null : null,
         is_working: p.isWorking,
         is_blacklisted: p.isBlacklisted,
         fail_count: p.failCount,

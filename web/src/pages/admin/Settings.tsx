@@ -1866,7 +1866,8 @@ function ExtensionsTab() {
   const ordersActive = (addons ?? []).some((a) => a.baseUrl === '/addon-proxy/orders' && a.enabled);
   const resellerActive = (addons ?? []).some((a) => a.baseUrl === '/addon-proxy/reseller' && a.enabled);
   const securityActive = (addons ?? []).some((a) => a.baseUrl === '/addon-proxy/security' && a.enabled);
-  const anyExtension = ordersActive || resellerActive || securityActive; // futurs addons : ajouter leur condition ici.
+  const nodesActive = (addons ?? []).some((a) => a.baseUrl === '/addon-proxy/nodes' && a.enabled);
+  const anyExtension = ordersActive || resellerActive || securityActive || nodesActive; // futurs addons : ajouter leur condition ici.
 
   return (
     <div className="space-y-5">
@@ -1893,6 +1894,81 @@ function ExtensionsTab() {
           <SecuritySettingsCard />
         </Collapse>
       )}
+      {nodesActive && (
+        <Collapse id="ext:nodes" icon={Server} title={t('settings.extNodesTitle')}>
+          <NodesSettingsCard />
+        </Collapse>
+      )}
+    </div>
+  );
+}
+
+// ── Nodes (addon Nodes : serveurs IPv4 / IPv6 transformés en proxies) ──
+
+interface NodesSettings {
+  publicUrl: string; addonUrl: string; defaultPort: number; ipv6Count: number; rotationLines: boolean; restrictToPanel: boolean;
+  extraAllowedIps: string; autoUpdate: boolean; offlineAfterSec: number; v6FallbackV4: boolean; agentVersion?: string;
+}
+
+function NodesSettingsCard() {
+  const t = useT();
+  const [s, setS] = useState<NodesSettings | null>(null);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    addonApi.get('/nodes/api/settings').then(({ data }) => setS(data)).catch((e) => toast.error(apiError(e)));
+  }, []);
+  if (!s) return <p className="text-sm text-muted-foreground">{t('app.loading')}</p>;
+  const set = <K extends keyof NodesSettings>(k: K, v: NodesSettings[K]) => setS({ ...s, [k]: v });
+  const sw = (k: 'rotationLines' | 'restrictToPanel' | 'autoUpdate' | 'v6FallbackV4', label: string, hint?: string) => (
+    <div className="flex items-start justify-between gap-4">
+      <div><Label className="text-sm">{label}</Label>{hint && <p className="text-xs text-muted-foreground mt-0.5">{hint}</p>}</div>
+      <Switch checked={!!s[k]} onCheckedChange={(v) => set(k, v)} />
+    </div>
+  );
+  const save = async () => {
+    setSaving(true);
+    try {
+      const { agentVersion: _v, ...body } = s;
+      const { data } = await addonApi.put('/nodes/api/settings', body);
+      setS(data);
+      toast.success(t('settings.saved'));
+    } catch (e) {
+      toast.error(apiError(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">{t('settings.extNodesHint')}</p>
+      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+        <F label={t('settings.extNodesPublicUrl')} hint={t('settings.extNodesPublicUrlHint')}>
+          <Input value={s.publicUrl} onChange={(e) => set('publicUrl', e.target.value)} placeholder="https://panel.exemple.fr" />
+        </F>
+        <F label={t('settings.extNodesAddonUrl')} hint={t('settings.extNodesAddonUrlHint')}>
+          <Input value={s.addonUrl} onChange={(e) => set('addonUrl', e.target.value)} placeholder="https://nodes.exemple.fr" />
+        </F>
+      </div>
+      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+        <div className="flex flex-wrap gap-4">
+          <F label={t('settings.extNodesPort')}><Input type="number" min={1024} max={65535} className="w-32" value={s.defaultPort} onChange={(e) => set('defaultPort', Number(e.target.value) || 0)} /></F>
+          <F label={t('settings.extNodesIpv6Count')}><Input type="number" min={0} max={5000} className="w-32" value={s.ipv6Count} onChange={(e) => set('ipv6Count', Math.max(0, Math.min(5000, Number(e.target.value) || 0)))} /></F>
+          <F label={t('settings.extNodesOffline')}><Input type="number" min={15} max={600} className="w-32" value={s.offlineAfterSec} onChange={(e) => set('offlineAfterSec', Number(e.target.value) || 30)} /></F>
+        </div>
+        {sw('rotationLines', t('settings.extNodesRotation'), t('settings.extNodesRotationHint'))}
+        {sw('v6FallbackV4', t('settings.extNodesFallback'), t('settings.extNodesFallbackHint'))}
+        {sw('autoUpdate', t('settings.extNodesAutoUpdate'), t('settings.extNodesAutoUpdateHint'))}
+      </div>
+      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+        {sw('restrictToPanel', t('settings.extNodesRestrict'), t('settings.extNodesRestrictHint'))}
+        <F label={t('settings.extNodesExtraIps')} hint={t('settings.extNodesExtraIpsHint')}>
+          <textarea className="w-full min-h-[70px] rounded-md border border-input bg-background px-3 py-2 font-mono text-xs" value={s.extraAllowedIps} onChange={(e) => set('extraAllowedIps', e.target.value)} />
+        </F>
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-muted-foreground">{t('settings.extNodesAgent').replace('{v}', s.agentVersion ?? '—')}</span>
+        <Button type="button" onClick={save} disabled={saving}>{t('common.save')}</Button>
+      </div>
     </div>
   );
 }

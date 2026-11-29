@@ -48,6 +48,8 @@ interface Proxy {
   url?: string;
   pool?: string | null;
   country_format: string | null;
+  /** Addon Nodes : IP de sortie (la ligne se connecte à la node, qui sort par cette IP). */
+  egress?: string | null;
 }
 
 type StatusFilter = 'all' | 'working' | 'dead' | 'permanent';
@@ -282,6 +284,7 @@ export default function Pool() {
     const creds = getCredentials(p.url).toLowerCase();
     return (
       p.ip.toLowerCase().includes(s) ||
+      (p.egress || '').toLowerCase().includes(s) ||
       p.port.toString().includes(s) ||
       (p.country || '').toLowerCase().includes(s) ||
       (p.provider || '').toLowerCase().includes(s) ||
@@ -542,7 +545,16 @@ export default function Pool() {
                           )}
                         </Button>
                       </TD>
-                      <TD className="font-mono text-xs font-medium">{p.ip}</TD>
+                      <TD className="font-mono text-xs font-medium">
+                        {p.egress ? (
+                          <div className="flex flex-col" title={t('pool.nodeEgress')}>
+                            <span>{p.egress}</span>
+                            <span className="text-[10px] font-normal text-muted-foreground">{t('pool.nodeVia').replace('{host}', p.ip)}</span>
+                          </div>
+                        ) : (
+                          p.ip
+                        )}
+                      </TD>
                       <TD className="font-mono text-xs">{p.port}</TD>
                       <TD>
                         {creds ? (
@@ -577,7 +589,11 @@ export default function Pool() {
                         )}
                       </TD>
                       <TD className="text-xs">
-                        {p.provider === 'Manual' ? (
+                        {p.provider === 'Node' ? (
+                          <Badge variant="outline" className="gap-1 bg-sky-500/5 text-sky-600 border-sky-500/20 dark:text-sky-400">
+                            <Server className="h-3 w-3" /> Node
+                          </Badge>
+                        ) : p.provider === 'Manual' ? (
                           <Badge variant="outline" className="gap-1 bg-primary/5 text-primary border-primary/20">
                             <UserCheck className="h-3 w-3" /> {t('pool.sourceManual')}
                           </Badge>
