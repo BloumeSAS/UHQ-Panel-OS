@@ -1908,6 +1908,7 @@ function ExtensionsTab() {
 interface NodesSettings {
   publicUrl: string; addonUrl: string; defaultPort: number; ipv6Count: number; rotationLines: boolean; restrictToPanel: boolean;
   extraAllowedIps: string; autoUpdate: boolean; offlineAfterSec: number; v6FallbackV4: boolean; agentVersion?: string;
+  autoPublicUrl?: string; autoAddonUrl?: string; agentBase?: string | null;
 }
 
 function NodesSettingsCard() {
@@ -1928,7 +1929,7 @@ function NodesSettingsCard() {
   const save = async () => {
     setSaving(true);
     try {
-      const { agentVersion: _v, ...body } = s;
+      const { agentVersion: _v, autoPublicUrl: _a, autoAddonUrl: _b, agentBase: _c, ...body } = s;
       const { data } = await addonApi.put('/nodes/api/settings', body);
       setS(data);
       toast.success(t('settings.saved'));
@@ -1942,11 +1943,16 @@ function NodesSettingsCard() {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{t('settings.extNodesHint')}</p>
       <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+        <div className="text-sm">
+          <Label className="text-sm">{t('settings.extNodesDetected')}</Label>
+          <p className="font-mono text-xs mt-1 break-all">{s.agentBase || t('settings.extNodesNotDetected')}</p>
+          <p className="text-xs text-muted-foreground mt-1">{t('settings.extNodesDetectedHint')}</p>
+        </div>
         <F label={t('settings.extNodesPublicUrl')} hint={t('settings.extNodesPublicUrlHint')}>
-          <Input value={s.publicUrl} onChange={(e) => set('publicUrl', e.target.value)} placeholder="https://panel.exemple.fr" />
+          <Input value={s.publicUrl} onChange={(e) => set('publicUrl', e.target.value)} placeholder={s.autoPublicUrl || 'https://panel.exemple.fr'} />
         </F>
         <F label={t('settings.extNodesAddonUrl')} hint={t('settings.extNodesAddonUrlHint')}>
-          <Input value={s.addonUrl} onChange={(e) => set('addonUrl', e.target.value)} placeholder="https://nodes.exemple.fr" />
+          <Input value={s.addonUrl} onChange={(e) => set('addonUrl', e.target.value)} placeholder={s.autoAddonUrl || 'https://nodes.exemple.fr'} />
         </F>
       </div>
       <div className="rounded-md border bg-muted/20 p-3 space-y-3">
