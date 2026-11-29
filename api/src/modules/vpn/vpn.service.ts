@@ -127,6 +127,16 @@ function probeThroughSocks(port: number, timeoutMs = 15000): Promise<{ country: 
     };
     let stage = 0;
     let buf = Buffer.alloc(0);
+    // Réponse validée : une vraie IP + un code pays. Un serveur qui renvoie une page HTML (« 400 Bad Request », portail…) intercepte le
+    // trafic au lieu de le relayer : ce n'est PAS un VPN utilisable (avant : marqué actif avec « <html> » comme IP de sortie).
+    const finish = (cc: string | undefined, ip: string) => {
+      clearTimeout(timer);
+      s.destroy();
+      const addr = ip.trim();
+      const country = (cc || '').trim().toUpperCase();
+      if (!net.isIP(addr) || !/^[A-Z]{2}$/.test(country)) return reject(new Error('réponse invalide (trafic intercepté)'));
+      resolve({ country, ip: addr, ms: Date.now() - t0 });
+    };
     s.on('error', fail);
     s.on('connect', () => s.write(Buffer.from([5, 1, 0])));
     s.on('data', (d) => {
@@ -151,7 +161,7 @@ function probeThroughSocks(port: number, timeoutMs = 15000): Promise<{ country: 
           if (ip) {
             clearTimeout(timer);
             s.destroy();
-            return resolve({ country: (cc || '').trim().toUpperCase(), ip: ip.trim(), ms: Date.now() - t0 });
+            return finish(cc, ip);
           }
         }
       }
@@ -162,7 +172,7 @@ function probeThroughSocks(port: number, timeoutMs = 15000): Promise<{ country: 
         const [cc, ip] = body.split(/\r?\n/);
         if (ip) {
           clearTimeout(timer);
-          return resolve({ country: (cc || '').trim().toUpperCase(), ip: ip.trim(), ms: Date.now() - t0 });
+          return finish(cc, ip);
         }
       }
       fail(new Error('no answer'));
@@ -597,6 +607,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       t.state = 'error';
       t.nextTryAt = Date.now() + Math.min(15 * 60_000, 60_000 * 2 ** Math.min(t.fails, 4));
       await this.mark(t.id, false);
+      // Configuration illisible (clé mal encodée…) ou serveur qui intercepte le trafic : inutile de retenter, écarté pour de bon
+      // (la source le retire à sa prochaine synchronisation).
+      if (/configuration invalide|réponse invalide/.test(t.error ?? '')) {
+        t.nextTryAt = Date.now() + 24 * 3600_000;
+        await this.prisma.backendProxy.update({ where: { id: t.id }, data: { failCount: 99 } }).catch(() => undefined);
+      }
+      // Échec : on essaie TOUT DE SUITE un autre VPN au lieu d'attendre le prochain passage (15 s).
+      const again = setTimeout(() => void this.tick(), 1000);
+      again.unref();
     }
   }
 
