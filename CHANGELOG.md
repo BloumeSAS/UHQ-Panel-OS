@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.17.x
 
+### v2.17.5 — Nodes 1.4.0 : préfixes larges, filtrage IPv6 détecté
+- Addon Nodes 1.4.0 : préfixes IPv6 plus larges que /64 mieux gérés, filtrage IPv6 de l'hébergeur détecté et expliqué.
+- [UHQ Panel OS v2.17.5](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.5)
+
 ### v2.17.4 — Nodes 1.3.1 : correction du repli IPv6
 - Addon Nodes 1.3.1 : correction du repli IPv6 « adresses posées sur l'interface ».
 - [UHQ Panel OS v2.17.4](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.4)
