@@ -61,6 +61,14 @@ It is built and maintained by [Bloume SAS](https://bloume.fr), sponsored by [UHQ
 
 All official add-ons are bundled in the image and enabled in one click from **Extensions**. See the [add-on documentation](https://uhq-panel-os-docs.bloume.fr/addons/overview) to build your own.
 
+## System requirements
+
+| Profile | CPU | RAM | SSD |
+|---|---|---|---|
+| Minimum (first start, no configuration) | 2 cores | 4 GB | 20 GB |
+| Recommended (pool, scraper, add-ons configured) | 4 cores | 8 GB | 40 GB |
+| Ideal (no interruption or lag) | 4 cores | 12 GB | 80 GB |
+
 ## Quick start
 
 ### Docker Compose (recommended)

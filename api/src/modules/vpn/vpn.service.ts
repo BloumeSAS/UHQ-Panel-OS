@@ -101,6 +101,8 @@ export async function fetchPublicText(startUrl: string): Promise<string> {
 const HELPER = '/usr/local/bin/uhq-vpn-helper';
 /** Démarrages (essais) simultanés autorisés au-delà du plafond de tunnels actifs. */
 const PROBE_EXTRA = 4;
+/** Plafond de tunnels simultanés (réglage vpnMaxTunnels). OpenVPN reste limité à 100 en plus (emplacements de routage). */
+export const MAX_TUNNELS = 5000;
 /** Commande privilégiée : uniquement l'aide validée (sudo), jamais un binaire arbitraire. */
 const helper = (args: string[], timeout = 8000) => run('sudo', ['-n', HELPER, ...args], timeout);
 
@@ -312,7 +314,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────────── Sources automatiques ─────────────────────────────
 
   async setMaxTunnels(n: number): Promise<number> {
-    const v = Math.min(100, Math.max(1, Math.round(Number(n) || 15)));
+    const v = Math.min(MAX_TUNNELS, Math.max(1, Math.round(Number(n) || 100)));
     await this.settings.setMany({ vpnMaxTunnels: String(v) } as any);
     this.caps = null;
     return v;
@@ -425,8 +427,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    */
   private async reconcile() {
     const caps = await this.capabilities();
-    // Plafond dur : 100 emplacements (tables de routage 200-299 et noms de périphériques de l'aide privilégiée).
-    const max = Math.min(100, Math.max(0, this.settings.getNumber('vpnMaxTunnels')));
+    // Plafond : 5000 tunnels ; parmi eux, 100 OpenVPN au plus (tables de routage 200-299, périphériques de l'aide privilégiée).
+    const max = Math.min(MAX_TUNNELS, Math.max(0, this.settings.getNumber('vpnMaxTunnels')));
     const rotateMs = Math.max(0, this.settings.getNumber('vpnRotateMinutes')) * 60_000;
     const rotatePct = Math.min(100, Math.max(1, this.settings.getNumber('vpnRotatePercent') || 34));
     // Expiration automatique (abonnements / listes gratuites) : retiré du pool, le tunnel s'arrête au passage suivant.
@@ -492,7 +494,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const full = up >= max;
     // Plein : on continue seulement à DÉCOUVRIR des vivants (jamais essayés) avec la marge d'essais ; sinon on remplit les emplacements libres.
     const probeBudget = (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting;
-    const free = Math.min(probeBudget, 4);
+    const free = Math.min(probeBudget, 12); // démarrages par passage (15 s) : 100 tunnels prêts en ~2 min
     if (free > 0 && max > 0) {
       const picks = eligible()
         .filter((r) => !full || (tier(r) >= 1 && tier(r) <= 2))
@@ -506,12 +508,17 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           if (!config) continue;
           let t = this.tunnels.get(r.id);
           if (!t) {
-            t = { id: r.id, kind: r.vpnKind as VpnKind, config, slot: this.freeSlot(), state: 'down', fails: 0, nextTryAt: 0, log: [] };
+            t = { id: r.id, kind: r.vpnKind as VpnKind, config, slot: -1, state: 'down', fails: 0, nextTryAt: 0, log: [] };
             this.tunnels.set(r.id, t);
           } else {
             t.config = config;
           }
-          if (t.slot > 99) continue; // plus d'emplacement de routage libre
+          // OpenVPN seul a besoin d'un emplacement de routage (100 max : tables 200-299, périphériques uvpn0-99) ; attribué à CHAQUE démarrage
+          // (un ancien numéro pouvait être repris entre-temps). WireGuard / V2Ray / SSH (sing-box) n'en utilisent pas : pas de limite de 100.
+          if (t.kind === 'openvpn') {
+            t.slot = this.freeSlot();
+            if (t.slot > 99) continue;
+          } else t.slot = -1;
           void this.start(t, r.country, max);
         }
       }
@@ -519,7 +526,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   }
 
   private freeSlot(): number {
-    const used = new Set([...this.tunnels.values()].filter((t) => t.state === 'up' || t.state === 'starting').map((t) => t.slot));
+    const used = new Set([...this.tunnels.values()].filter((t) => t.kind === 'openvpn' && t.slot >= 0 && (t.state === 'up' || t.state === 'starting')).map((t) => t.slot));
     let i = 0;
     while (used.has(i)) i += 1;
     return i;

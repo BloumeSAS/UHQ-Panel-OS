@@ -4,6 +4,13 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.16.x
 
+### v2.16.2 — Rotation des proxies, mémoire des connexions refusées, VPN jusqu'à 5000 tunnels
+- Rotation des proxies corrigée : un même proxy n'est plus réutilisé sur la majorité des connexions rapprochées.
+- Connexions refusées (IP bannie, quota, compte bloqué, limite de threads…) fermées immédiatement : plus de hausse de mémoire en cas d'inondation.
+- VPN : jusqu'à 5000 tunnels simultanés (défaut 100 ; OpenVPN limité à 100).
+- Documentation : configuration machine minimum / recommandée / idéale.
+- [UHQ Panel OS v2.16.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.16.2)
+
 ### v2.16.1 — Addon Sécurité : politique en cas de panne
 - Addon Sécurité : un addon activé mais indisponible applique désormais sa politique « laisser passer / refuser » au lieu d'être ignoré.
 - [UHQ Panel OS v2.16.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.16.1)

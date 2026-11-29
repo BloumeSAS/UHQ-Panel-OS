@@ -684,7 +684,7 @@ export default function Settings() {
             <p className="text-sm text-muted-foreground">{t('settings.vpnIntro')}</p>
             <Grid>
               <F label={t('settings.vpnMaxTunnels')} hint={t('settings.vpnMaxTunnelsHint')}>
-                <Input type="number" min={1} max={100} value={form.vpnMaxTunnels ?? ''} onChange={(e) => set('vpnMaxTunnels', e.target.value)} placeholder="15" />
+                <Input type="number" min={1} max={5000} value={form.vpnMaxTunnels ?? ''} onChange={(e) => set('vpnMaxTunnels', e.target.value)} placeholder="100" />
               </F>
               <F label={t('settings.vpnRotateMinutes')} hint={t('settings.vpnRotateMinutesHint')}>
                 <Input type="number" min={0} max={1440} value={form.vpnRotateMinutes ?? ''} onChange={(e) => set('vpnRotateMinutes', e.target.value)} placeholder="10" />

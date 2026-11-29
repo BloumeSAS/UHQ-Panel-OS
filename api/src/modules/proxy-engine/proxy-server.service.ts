@@ -129,6 +129,38 @@ export class ProxyServerService implements OnModuleDestroy {
   /** Connexions NON encore authentifiées, par IP (plafonné : protège les descripteurs de fichiers). */
   private readonly preAuthByIp = new Map<string, number>();
   private static readonly MAX_PREAUTH_PER_IP = 40;
+  /** Recherches de compte en cours (partagées entre connexions simultanées sur le même identifiant). */
+  private readonly userLookups = new Map<string, Promise<any>>();
+  /** Dernier log « refus » par IP : une inondation ne doit pas remplir le journal (mémoire, SSE, fichiers). */
+  private readonly refusalLogAt = new Map<string, number>();
+
+  /**
+   * Refus : envoie l'erreur JSON puis FERME la socket (1 s max pour la livrer). Avant : `end()` seul = demi-fermeture ; un client qui
+   * ne fermait pas son côté gardait la socket (et ses tampons) ouverte indéfiniment — une inondation de connexions refusées
+   * (IP bannie, quota, compte bloqué…) faisait grimper la mémoire.
+   */
+  private rejectClient(client: Socket, body: string | Buffer): void {
+    try {
+      if (client.destroyed) return;
+      client.removeAllListeners('data');
+      client.end(body);
+      const t = setTimeout(() => client.destroy(), 1000);
+      t.unref();
+      client.once('close', () => clearTimeout(t));
+    } catch {
+      client.destroy();
+    }
+  }
+
+  /** true si on peut journaliser un refus pour cette IP (au plus 1 toutes les 10 s par IP). */
+  private shouldLogRefusal(ip: string): boolean {
+    const now = Date.now();
+    const last = this.refusalLogAt.get(ip) ?? 0;
+    if (now - last < 10_000) return false;
+    if (this.refusalLogAt.size > 10_000) this.refusalLogAt.clear();
+    this.refusalLogAt.set(ip, now);
+    return true;
+  }
   private static readonly MAX_HEADER_LINES = 100;
   private static readonly MAX_HEADER_BYTES = 32 * 1024;
   private static readonly PREAUTH_BUDGET_MS = 15_000;
@@ -697,8 +729,7 @@ export class ProxyServerService implements OnModuleDestroy {
     const clientIp = client.remoteAddress?.replace(/^::ffff:/, '') ?? '';
     if (this.isIpBanned(clientIp)) {
       this.failures.record('(IP)', false, { ip: clientIp, reason: 'banned_ip', port: boundPort });
-      client.write(errorResponse('UHQ_IP_BANNED'));
-      client.end();
+      this.rejectClient(client, errorResponse('UHQ_IP_BANNED'));
       return;
     }
 
@@ -779,11 +810,10 @@ export class ProxyServerService implements OnModuleDestroy {
       user = await this.authenticate(clientIp, authHeader, authFail);
       releasePreAuth(); // authentifié ou refusé : cette connexion n'est plus « en attente »
       if (!user) {
-        this.logger.log(`Auth failed for ${clientIp}`);
+        if (this.shouldLogRefusal(clientIp)) this.logger.log(`Auth failed for ${clientIp}`);
         this.failures.record(authFail.username ?? '(?)', !!authFail.known, { ip: clientIp, reason: authFail.reason ?? 'no_credentials', port: boundPort });
         void this.registerAuthFailure(clientIp);
-        client.write(errorResponse('UHQ_AUTH_FAILED'));
-        client.end();
+        this.rejectClient(client, errorResponse('UHQ_AUTH_FAILED'));
         return;
       }
       this.logger.log(`Auth success for ${clientIp} (user=${user.username})`);
@@ -797,10 +827,9 @@ export class ProxyServerService implements OnModuleDestroy {
       if (user.blockedDomains) {
         const checkHost = method === 'CONNECT' ? path : this.extractHost(path, headers);
         if (isDomainBlocked(checkHost, user.blockedDomains)) {
-          this.logger.warn(`Domain blocked for ${user.username}: ${checkHost}`);
+          if (this.shouldLogRefusal(clientIp)) this.logger.warn(`Domain blocked for ${user.username}: ${checkHost}`);
           this.failures.record(user.username, true, { ip: clientIp, reason: 'domain_blocked', port: boundPort, hint: String(checkHost).slice(0, 80) });
-          client.write(errorResponse('UHQ_DOMAIN_BLOCKED'));
-          client.end();
+          this.rejectClient(client, errorResponse('UHQ_DOMAIN_BLOCKED'));
           return;
         }
       }
@@ -842,10 +871,9 @@ export class ProxyServerService implements OnModuleDestroy {
       // --- Port dédié exclusif : si CE port est réservé à un AUTRE compte, rejeter ---
       const dedicatedOwner = this.portUserMap.get(boundPort);
       if (dedicatedOwner && dedicatedOwner !== user.username) {
-        this.logger.warn(`Port ${boundPort} is dedicated to another account, rejecting ${username}`);
+        if (this.shouldLogRefusal(clientIp)) this.logger.warn(`Port ${boundPort} is dedicated to another account, rejecting ${username}`);
         this.failures.record(user.username, true, { ip: clientIp, reason: 'wrong_port', port: boundPort, hint: String(user.port ?? this.poolPortMap.get(user.pool) ?? this.port) });
-        client.write(errorResponse('UHQ_WRONG_PORT', { expected_port: user.port ?? this.poolPortMap.get(user.pool) ?? this.port }));
-        client.end();
+        this.rejectClient(client, errorResponse('UHQ_WRONG_PORT', { expected_port: user.port ?? this.poolPortMap.get(user.pool) ?? this.port }));
         return;
       }
 
@@ -855,12 +883,11 @@ export class ProxyServerService implements OnModuleDestroy {
       if (user.pool) {
         const requiredPoolPort = this.poolPortMap.get(user.pool);
         if (requiredPoolPort && requiredPoolPort !== boundPort) {
-          this.logger.warn(
+          if (this.shouldLogRefusal(clientIp)) this.logger.warn(
             `User ${username} belongs to pool "${user.pool}" dedicated to port ${requiredPoolPort}, rejecting on port ${boundPort}`,
           );
           this.failures.record(user.username, true, { ip: clientIp, reason: 'wrong_port', port: boundPort, hint: String(requiredPoolPort) });
-          client.write(errorResponse('UHQ_WRONG_PORT', { expected_port: requiredPoolPort }));
-          client.end();
+          this.rejectClient(client, errorResponse('UHQ_WRONG_PORT', { expected_port: requiredPoolPort }));
           return;
         }
       }
@@ -877,11 +904,10 @@ export class ProxyServerService implements OnModuleDestroy {
       if (effectivePool && this.antiVpnPoolSet.has(effectivePool)) {
         const vpn = await this.vpnDetection.isVpn(clientIp);
         if (vpn) {
-          this.logger.warn(`VPN detected for ${clientIp} on pool "${effectivePool}" — rejecting + banning`);
+          if (this.shouldLogRefusal(clientIp)) this.logger.warn(`VPN detected for ${clientIp} on pool "${effectivePool}" — rejecting + banning`);
           void this.banVpnIp(clientIp, effectivePool);
           this.failures.record(user.username, true, { ip: clientIp, reason: 'vpn', port: boundPort, hint: effectivePool });
-          client.write(errorResponse('UHQ_VPN_BLOCKED'));
-          client.end();
+          this.rejectClient(client, errorResponse('UHQ_VPN_BLOCKED'));
           return;
         }
       }
@@ -907,10 +933,9 @@ export class ProxyServerService implements OnModuleDestroy {
       const limit = user.threadsLimit ?? 100;
       const currentThreads = this.activeThreads.get(acct) ?? 0;
       if (currentThreads >= limit) {
-        this.logger.warn(`User ${acct} reached thread limit (${currentThreads}/${limit})`);
+        if (this.shouldLogRefusal(clientIp)) this.logger.warn(`User ${acct} reached thread limit (${currentThreads}/${limit})`);
         this.failures.record(user.username, true, { ip: clientIp, reason: 'thread_limit', port: boundPort, hint: `${currentThreads}/${limit}` });
-        client.write(errorResponse('UHQ_THREAD_LIMIT'));
-        client.end();
+        this.rejectClient(client, errorResponse('UHQ_THREAD_LIMIT'));
         return;
       }
       this.activeThreads.set(acct, currentThreads + 1);
@@ -1066,8 +1091,7 @@ export class ProxyServerService implements OnModuleDestroy {
         this.logger.error(`All upstream attempts failed for ${path}`);
         this.failures.record(user.username, true, { ip: clientIp, reason: 'no_upstream', port: boundPort, hint: String(method === 'CONNECT' ? path : this.extractHost(path, headers)).slice(0, 80) });
         if (!client.destroyed) {
-          client.write(errorResponse('UHQ_NO_UPSTREAM'));
-          client.end();
+          this.rejectClient(client, errorResponse('UHQ_NO_UPSTREAM'));
         }
         return;
       }
@@ -1185,7 +1209,8 @@ export class ProxyServerService implements OnModuleDestroy {
       releasePreAuth(); // sorties anticipées (lecture échouée, requête invalide, timeout) : jamais de fuite du compteur
       this.clientSockets.delete(client);
       try {
-        if (!client.destroyed) client.destroy();
+        // Refus en cours de livraison (rejectClient) : il se ferme seul en 1 s max ; sinon fermeture immédiate.
+        if (!client.destroyed && !client.writableEnded) client.destroy();
       } catch {
         /* */
       }
@@ -1680,7 +1705,15 @@ export class ProxyServerService implements OnModuleDestroy {
 
       let user = this.userListCache.get(username);
       if (!user) {
-        user = await this.prisma.userProxy.findUnique({ where: { username } });
+        // Requêtes identiques en vol partagées : une rafale sur un même identifiant (inconnu, ou compte pas encore en cache) = UNE requête,
+        // pas une par connexion. Pas de cache négatif (il refusait les comptes fraîchement créés).
+        let pending = this.userLookups.get(username);
+        if (!pending) {
+          if (this.userLookups.size >= 2000) return null; // inondation d'identifiants distincts : refus sans toucher la base
+          pending = this.prisma.userProxy.findUnique({ where: { username } }).finally(() => this.userLookups.delete(username));
+          this.userLookups.set(username, pending);
+        }
+        user = await pending;
         if (user) this.userListCache.set(username, user);
       }
       if (!user) {
@@ -1776,16 +1809,19 @@ export class ProxyServerService implements OnModuleDestroy {
     // fois plus qu'un proxy éprouvé à 3 500 ms, et la plupart des courses se
     // jouaient entre proxies non testés (≈1,5 s perdues avant le 2e tour).
     const latSec = (p.averageLatency ?? ProxyServerService.UNKNOWN_LATENCY_MS) / 1000;
-    const lat = Math.max(latSec, 0.05);
-    let score = rate * (1 / (lat * lat));
+    // Latence en 1/x (et non plus 1/x²) avec un plancher à 300 ms : avant, un proxy à 50 ms pesait 100× un proxy à 500 ms et, même
+    // pénalisé, gagnait la majorité des tirages (constaté : 6 connexions sur 10 sur la même IP). Un proxy lent reste désavantagé,
+    // mais les bons proxies se partagent réellement le trafic.
+    const lat = Math.max(latSec, 0.3);
+    let score = rate * (1 / lat);
     const lastPick = this.lastPickedAt.get(p.id);
     if (lastPick) {
       const age = Date.now() - lastPick;
       if (age < ProxyServerService.PICK_COOLDOWN_MS) {
-        // Réduit fortement le poids juste après sélection, remonte linéairement
-        // jusqu'au poids plein une fois le cooldown écoulé.
-        const factor = 0.15 + 0.85 * (age / ProxyServerService.PICK_COOLDOWN_MS);
-        score *= factor;
+        // Rotation : un proxy tout juste choisi ne pèse plus que ~2 % de son poids, puis remonte (courbe quadratique) jusqu'au poids plein
+        // à la fin du délai — sur N connexions rapprochées, le moteur tourne sur les autres proxies avant de revenir au même.
+        const x = age / ProxyServerService.PICK_COOLDOWN_MS;
+        score *= 0.02 + 0.98 * x * x;
       }
     }
     return score;

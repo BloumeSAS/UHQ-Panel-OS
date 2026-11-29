@@ -703,7 +703,7 @@ const en: Language = {
     'settings.vpnTitle': "VPN (tunnel rotation)",
     'settings.vpnIntro': "The pool can hold thousands of VPNs: only a few tunnels run at once, and a share of them is replaced regularly so that ALL of them take turns (last known alive first, then never-tried ones).",
     'settings.vpnMaxTunnels': "Maximum simultaneous tunnels",
-    'settings.vpnMaxTunnelsHint': "Each active VPN is a process (10-30 MB). Default 15, maximum 100.",
+    'settings.vpnMaxTunnelsHint': "Each active VPN is a process (10-30 MB). Default 100, maximum 5000 (OpenVPN: 100 max).",
     'settings.vpnRotateMinutes': "Rotate every (minutes)",
     'settings.vpnRotateMinutesHint': "0 = no rotation (the same tunnels stay active). Default 10.",
     'settings.vpnRotatePercent': "Share of tunnels replaced at each rotation (%)",

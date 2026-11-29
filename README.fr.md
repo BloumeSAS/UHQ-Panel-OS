@@ -61,6 +61,14 @@ Le projet est développé et maintenu par [Bloume SAS](https://bloume.fr), spons
 
 Tous les addons officiels sont inclus dans l'image et s'activent en un clic depuis **Extensions**. Pour créer le vôtre, voir la [documentation des addons](https://uhq-panel-os-docs.bloume.fr/addons/overview).
 
+## Configuration requise
+
+| Profil | CPU | RAM | SSD |
+|---|---|---|---|
+| Minimum (premier démarrage, sans configuration) | 2 cœurs | 4 Go | 20 Go |
+| Recommandé (pool, scraper, addons configurés) | 4 cœurs | 8 Go | 40 Go |
+| Idéal (aucune interruption ni lag) | 4 cœurs | 12 Go | 80 Go |
+
 ## Démarrage rapide
 
 ### Docker Compose (recommandé)
