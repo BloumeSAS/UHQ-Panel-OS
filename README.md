@@ -39,6 +39,7 @@ It is built and maintained by [Bloume SAS](https://bloume.fr), sponsored by [UHQ
 | **Proxy accounts** | Quotas, bandwidth limits, thread limits, expiry, country filters, IP allow-lists, dedicated ports |
 | **Pool & categories** | Scraper (custom sources + AI), checker, manual import, per-category fallback, traffic multipliers |
 | **VPN in pools** | OpenVPN, WireGuard and V2Ray links (VLESS, VMess, Trojan, Shadowsocks, Hysteria 2) turned into exits |
+| **Your own servers** | With the Nodes add-on: any IPv4 / IPv6 VPS becomes proxy exits with one command (whole IPv6 prefix, remote monitoring) |
 | **Security** | 2FA, IP bans with automatic bans and an allow-list, anti-VPN, rate limits, audit log |
 | **Operations** | Backups (local / S3), restore from `/setup`, diagnostics, alerts (Discord, Slack, e-mail), one-click updates |
 | **Onboarding** | Setup wizard, installation token, guided tour, demo data, public status page |
@@ -58,7 +59,7 @@ It is built and maintained by [Bloume SAS](https://bloume.fr), sponsored by [UHQ
 | [Referral](https://github.com/BloumeSAS/UHQ-Addon-Referral) | Referral links, commissions paid to the Wallet | [▶](https://youtu.be/15SLX4HXQwE) |
 | [Status](https://github.com/BloumeSAS/UHQ-Addon-Status) | Public status page, automatic outage and redeploy detection | [▶](https://youtu.be/nTGtTSsZQOA) |
 | [Security](https://github.com/BloumeSAS/UHQ-Addon-Security) | Device fingerprinting (BloumeID) on sign-in, sign-up and password reset | [▶](https://youtu.be/kQJuCGh7cV8) |
-| [Nodes](https://github.com/BloumeSAS/UHQ-Addon-Nodes) | Your own IPv4 / IPv6 servers turned into proxies: one-command install (Docker), every IP of an IPv6 /64, monitoring and remote actions | — |
+| [Nodes](https://github.com/BloumeSAS/UHQ-Addon-Nodes) | Your IPv4 / IPv6 servers as proxy exits, installed with one command | — |
 
 All official add-ons are bundled in the image and enabled in one click from **Extensions**. See the [add-on documentation](https://uhq-panel-os-docs.bloume.fr/addons/overview) to build your own.
 

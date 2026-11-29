@@ -39,6 +39,7 @@ Le projet est développé et maintenu par [Bloume SAS](https://bloume.fr), spons
 | **Comptes proxy** | Quotas, limites de débit et de threads, expiration, filtres par pays, IP autorisées, ports dédiés |
 | **Pool et catégories** | Scraper (sources personnalisées + IA), checker, import manuel, fallback par catégorie, multiplicateurs de trafic |
 | **VPN dans les pools** | OpenVPN, WireGuard et liens V2Ray (VLESS, VMess, Trojan, Shadowsocks, Hysteria 2) comme sorties |
+| **Vos propres serveurs** | Avec l'addon Nodes : tout VPS IPv4 / IPv6 devient des sorties de proxy en une commande (préfixe IPv6 entier, supervision à distance) |
 | **Sécurité** | 2FA, IP bannies avec bannissement automatique et liste blanche, anti-VPN, limites de débit, journal d'audit |
 | **Exploitation** | Sauvegardes (locales / S3), restauration depuis `/setup`, diagnostic, alertes (Discord, Slack, e-mail), mise à jour en un clic |
 | **Prise en main** | Assistant d'installation, jeton d'installation, visite guidée, données de démo, page de statut publique |
@@ -58,7 +59,7 @@ Le projet est développé et maintenu par [Bloume SAS](https://bloume.fr), spons
 | [Parrainage](https://github.com/BloumeSAS/UHQ-Addon-Referral) | Liens de parrainage, commissions versées sur le Wallet | [▶](https://youtu.be/15SLX4HXQwE) |
 | [Statut](https://github.com/BloumeSAS/UHQ-Addon-Status) | Page de statut publique, détection automatique des pannes et redéploiements | [▶](https://youtu.be/nTGtTSsZQOA) |
 | [Sécurité](https://github.com/BloumeSAS/UHQ-Addon-Security) | Empreinte d'appareil (BloumeID) sur connexion, inscription et mot de passe oublié | [▶](https://youtu.be/kQJuCGh7cV8) |
-| [Nodes](https://github.com/BloumeSAS/UHQ-Addon-Nodes) | Vos serveurs IPv4 / IPv6 transformés en proxies : installation en une commande (Docker), toutes les IP d'un /64 IPv6, supervision et actions à distance | — |
+| [Nodes](https://github.com/BloumeSAS/UHQ-Addon-Nodes) | Vos serveurs IPv4 / IPv6 en sorties de proxy, installés en une commande | — |
 
 Tous les addons officiels sont inclus dans l'image et s'activent en un clic depuis **Extensions**. Pour créer le vôtre, voir la [documentation des addons](https://uhq-panel-os-docs.bloume.fr/addons/overview).
 
