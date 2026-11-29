@@ -4,6 +4,11 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.17.x
 
+### v2.17.6 — Nodes 1.4.1 : IPv6 stable
+- Addon Nodes 1.4.1 : IPv6 stable sur les préfixes /48 (plus d'alternance /48 ↔ /64), test de sortie strict.
+- Le docker-compose de production utilise l'image Docker Hub construite par la CI.
+- [UHQ Panel OS v2.17.6](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.6)
+
 ### v2.17.5 — Nodes 1.4.0 : préfixes larges, filtrage IPv6 détecté
 - Addon Nodes 1.4.0 : préfixes IPv6 plus larges que /64 mieux gérés, filtrage IPv6 de l'hébergeur détecté et expliqué.
 - [UHQ Panel OS v2.17.5](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.17.5)
