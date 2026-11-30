@@ -1,0 +1,127 @@
+name: Auto release
+
+# Publication AUTOMATIQUE d'une version corrective du panel (x.y.Z+1) via scripts/release.mjs, quand TOUT est propre :
+#   - du code a changé depuis la dernière version (api/, web/, addons/addons.json, Dockerfile, compose, package.json) ;
+#   - aucune pull request ouverte (Dependabot compris) ;
+#   - aucune alerte de code scanning (CodeQL) ouverte ;
+#   - la CI (CI/CD) est verte sur le dernier commit de code.
+# Un addon qui publie une version (son workflow « Auto release ») envoie l'événement `addon-released` : sa version est
+# d'abord reportée dans addons/addons.json, puis les mêmes conditions s'appliquent.
+# Secret requis : RELEASE_TOKEN (jeton d'un admin de BloumeSAS, droits repo + workflow). Sans lui : rien n'est fait.
+on:
+  schedule:
+    - cron: '47 */6 * * *'
+  repository_dispatch:
+    types: [addon-released]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+    steps:
+      - name: Token present?
+        id: tok
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::notice::RELEASE_TOKEN absent : publication automatique désactivée."; echo "ok=0" >> "$GITHUB_OUTPUT"; else echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+
+      # Même disposition qu'en local : le script de release écrit le changelog dans ../UHQ-Panel-OS-Docs.
+      - uses: actions/checkout@v4
+        if: steps.tok.outputs.ok == '1'
+        with:
+          path: UHQ-Panel-OS
+          fetch-depth: 0
+          token: ${{ secrets.RELEASE_TOKEN }}
+      - uses: actions/checkout@v4
+        if: steps.tok.outputs.ok == '1'
+        with:
+          repository: BloumeSAS/UHQ-Panel-OS-Docs
+          path: UHQ-Panel-OS-Docs
+          token: ${{ secrets.RELEASE_TOKEN }}
+      - uses: actions/setup-node@v4
+        if: steps.tok.outputs.ok == '1'
+        with:
+          node-version: '20'
+
+      - name: Git identity
+        if: steps.tok.outputs.ok == '1'
+        run: |
+          for d in UHQ-Panel-OS UHQ-Panel-OS-Docs; do
+            git -C $d config user.name "BloumeSAS release bot"
+            git -C $d config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          done
+
+      - name: Report the add-on version in addons.json
+        if: steps.tok.outputs.ok == '1' && github.event_name == 'repository_dispatch'
+        working-directory: UHQ-Panel-OS
+        env:
+          ADDON_REPO: ${{ github.event.client_payload.repo }}
+          ADDON_VERSION: ${{ github.event.client_payload.version }}
+        run: |
+          set -e
+          echo "$ADDON_REPO" | grep -Eq '^UHQ-Addon-[A-Za-z]+$' || { echo "dépôt invalide"; exit 1; }
+          echo "$ADDON_VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "version invalide"; exit 1; }
+          node -e '
+            const fs = require("fs"); const p = "addons/addons.json";
+            const raw = fs.readFileSync(p, "utf8"); const j = JSON.parse(raw);
+            const list = Array.isArray(j) ? j : (j.addons || j.bundled || Object.values(j).find(Array.isArray));
+            const e = list.find((a) => String(a.repository || "").toLowerCase().replace(/\.git$/, "").endsWith("/" + process.env.ADDON_REPO.toLowerCase()));
+            if (!e) { console.log("addon absent de addons.json"); process.exit(0); }
+            if (e.version === process.env.ADDON_VERSION) { console.log("déjà à jour"); process.exit(0); }
+            // Remplacement textuel (garde la mise en forme du fichier) : 1er "version" qui suit le "slug" de l'addon.
+            const at = raw.indexOf(`"slug": "${e.slug}"`);
+            const key = `"version": "`;
+            const v0 = at < 0 ? -1 : raw.indexOf(key, at) + key.length;
+            const v1 = raw.indexOf(`"`, v0);
+            if (at < 0 || v0 < key.length || raw.slice(v0, v1) !== e.version) { console.log("format inattendu"); process.exit(1); }
+            fs.writeFileSync(p, raw.slice(0, v0) + process.env.ADDON_VERSION + raw.slice(v1));
+            console.log(`${e.slug} → ${process.env.ADDON_VERSION}`);
+          '
+          if [ -n "$(git status --porcelain)" ]; then
+            git add addons/addons.json
+            git commit -q -m "chore(addons): ${ADDON_REPO#UHQ-Addon-} $ADDON_VERSION (auto)"
+            git push -q origin HEAD:main
+          fi
+
+      - name: Check conditions
+        id: check
+        if: steps.tok.outputs.ok == '1'
+        working-directory: UHQ-Panel-OS
+        run: |
+          set -e
+          R="${{ github.repository }}"
+          last=$(git tag --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+          changed=$(git diff --name-only "$last"..HEAD -- api web addons/addons.json Dockerfile docker-compose.yml package.json || true)
+          prs=$(gh pr list -R "$R" --state open --json number --jq length)
+          alerts=$(gh api "repos/$R/code-scanning/alerts?state=open&per_page=100" --jq length 2>/dev/null || echo 0)
+          # CI du dernier commit qui touche autre chose que addons.json (un simple report de version d'addon ne relance pas tout le build).
+          sha=$(git log -1 --format=%H -- . ':(exclude)addons/addons.json')
+          ci=$(gh run list -R "$R" -w "CI/CD" --commit "$sha" -L 1 --json conclusion --jq '.[0].conclusion // "none"')
+          echo "Depuis $last : $(echo "$changed" | grep -c . || true) fichier(s) de code · PR ouvertes : $prs · alertes : $alerts · CI ($sha) : $ci"
+          if [ -z "$changed" ] || [ "$prs" != 0 ] || [ "$alerts" != 0 ] || [ "$ci" != success ]; then echo "go=0" >> "$GITHUB_OUTPUT"; exit 0; fi
+          next=$(echo "${last#v}" | awk -F. '{print $1"."$2"."$3+1}')
+          {
+            echo "## Mise à jour automatique"
+            echo
+            echo "Publiée automatiquement : aucune pull request ouverte, aucune alerte de code scanning, CI verte."
+            echo
+            git log --format='- %s' "$last"..HEAD | grep -v -E 'chore\(release\)|^- changelog:' | head -50
+          } > "$RUNNER_TEMP/notes.md"
+          git log --format='- %s' "$last"..HEAD | grep -v -E 'chore\(release\)|^- changelog:' | head -15 > "$RUNNER_TEMP/docs.md"
+          echo "go=1" >> "$GITHUB_OUTPUT"
+          echo "next=$next" >> "$GITHUB_OUTPUT"
+
+      - name: Release
+        if: steps.check.outputs.go == '1'
+        working-directory: UHQ-Panel-OS
+        run: |
+          node scripts/release.mjs --version "${{ steps.check.outputs.next }}" --title "Mise à jour automatique" \
+            --notes "$RUNNER_TEMP/notes.md" --docs "$RUNNER_TEMP/docs.md" --message "chore(release): v${{ steps.check.outputs.next }} (auto)"
