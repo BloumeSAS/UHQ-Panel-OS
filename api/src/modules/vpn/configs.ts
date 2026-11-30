@@ -1,3 +1,4 @@
+import { replaceTags } from '../../common/utils/safe-text';
 /**
  * Détection et conversion des configurations VPN :
  *  - OpenVPN (.ovpn)          → tunnel noyau géré par OpenVPN ;
@@ -327,6 +328,7 @@ export function parseSubscription(body: string): ParsedVpn[] {
     }
   }
   // Page HTML : on cherche les liens dans le texte (entités HTML décodées a minima).
-  const text = body.replace(/&amp;/g, '&').replace(/&#x2F;/g, '/').replace(/<[^>]+>/g, '\n');
+  // Balises d'abord, puis entités (&#x2F; avant &amp; : jamais de double décodage).
+  const text = replaceTags(body, '\n').replace(/&#x2F;/g, '/').replace(/&amp;/g, '&');
   return parseVpnText(text);
 }

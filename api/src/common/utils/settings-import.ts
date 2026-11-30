@@ -12,7 +12,7 @@ export function extractSettings(raw: any): Record<string, string> {
   const data = root.data && typeof root.data === 'object' ? root.data : root;
   let flat: Record<string, any> = {};
   if (Array.isArray(data.setting)) {
-    for (const r of data.setting) if (r && typeof r.key === 'string') flat[r.key] = r.value;
+    flat = Object.fromEntries(data.setting.filter((r: any) => r && typeof r.key === 'string').map((r: any) => [r.key, r.value]));
   } else if (data.settings && typeof data.settings === 'object') {
     flat = data.settings;
   } else {
