@@ -10,7 +10,7 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Paris"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     labels: ["dependencies", "api"]
     commit-message:
       prefix: "chore(deps)"
@@ -19,6 +19,11 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    # Versions MAJEURES exclues (NestJS, Vite, React, TypeScript… cassent la compatibilité) : migrations faites à la main,
+    # testées, puis publiées. Les correctifs de SÉCURITÉ restent proposés automatiquement quelle que soit la version.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/web"
     schedule:
@@ -26,7 +31,7 @@ updates:
       day: "monday"
       time: "06:00"
       timezone: "Europe/Paris"
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
     labels: ["dependencies", "web"]
     commit-message:
       prefix: "chore(deps)"
@@ -35,6 +40,11 @@ updates:
     groups:
       minor-and-patch:
         update-types: ["minor", "patch"]
+    # Versions MAJEURES exclues (NestJS, Vite, React, TypeScript… cassent la compatibilité) : migrations faites à la main,
+    # testées, puis publiées. Les correctifs de SÉCURITÉ restent proposés automatiquement quelle que soit la version.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "docker"
     directory: "/"
     schedule:
