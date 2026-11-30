@@ -24,6 +24,7 @@ import { DynamicProvider } from '../providers/dynamic.provider';
 import { CreateScraperSourceDto, UpdateScraperSourceDto } from '../dto/scraper-source.dto';
 import { t } from '../../../common/utils/i18n';
 import { Audited } from '../../audit/audited.decorator';
+import { stripScriptBlocks } from '../../../common/utils/safe-text';
 
 /**
  * Gestion des sources de scraping (table ScraperSource), admin/JWT.
@@ -120,7 +121,7 @@ export class ScraperSourcesController {
       // Garde le texte brut en priorité (listes plain-text), supprime le HTML si présent
       const stripped = raw.includes('<html') || raw.includes('<body')
         ? raw
-            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/[\s\S]*/, (t) => stripScriptBlocks(t))
             .replace(/<style[\s\S]*?<\/style>/gi, ' ')
             .replace(/<[^>]+>/g, ' ')
             .replace(/\s+/g, '\n')

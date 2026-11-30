@@ -86,7 +86,7 @@ export class FailureLog {
   }
 
   forUser(username: string, limit = 50): FailureEvent[] {
-    return (this.byUser.get(username.slice(0, 40)) ?? []).slice(-limit).reverse();
+    return (this.byUser.get(String(username).slice(0, 40)) ?? []).slice(-limit).reverse();
   }
 
   recent(limit = 100): GlobalFailureEvent[] {

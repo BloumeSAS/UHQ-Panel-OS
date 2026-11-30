@@ -1,3 +1,4 @@
+import { replaceTags } from './safe-text';
 /**
  * Parseur d'upstream proxy (formats tolérés) :
  *   - `proto://[user:pass@]ip:port`
@@ -134,7 +135,7 @@ function stripHtml(text: string): string {
   // d'allocations sur le cas dominant.
   if (text.indexOf('<') === -1) return text;
   // Remplace les balises par des sauts de ligne pour ne pas fusionner les tokens
-  return text.replace(/<[^>]+>/g, '\n');
+  return replaceTags(text, '\n');
 }
 
 /** Parse une liste (texte multi-lignes ou HTML) en proxies valides. */

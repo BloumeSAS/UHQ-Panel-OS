@@ -46,11 +46,12 @@ export class PanelSettingsController {
    */
   @Put()
   async update(@Body() dto: UpdateSettingsDto, @CurrentUser() me: JwtUser) {
-    const patch: Record<string, string> = {};
-    for (const [k, v] of Object.entries(dto)) {
-      if (v === undefined) continue;
-      patch[k] = typeof v === 'boolean' ? (v ? 'true' : 'false') : String(v);
-    }
+    // Construit sans écriture dynamique de propriété (Object.fromEntries crée des propriétés PROPRES, même pour « __proto__ »).
+    const patch: Record<string, string> = Object.fromEntries(
+      Object.entries(dto)
+        .filter(([, v]) => v !== undefined)
+        .map(([k, v]) => [k, typeof v === 'boolean' ? (v ? 'true' : 'false') : String(v)]),
+    );
     // La clé API n'est jamais modifiée via cet endpoint (cf. /api-key/*).
     delete (patch as any).apiKey;
     // L'URL de mise à jour ne peut pas être modifiée depuis le panel.

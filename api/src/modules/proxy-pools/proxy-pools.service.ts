@@ -54,12 +54,12 @@ function maskPool<T extends { fallbackProxyUrl?: string | null }>(pool: T): T {
 
 /** Tire un nombre d'IP indépendant pour CHAQUE pays — pas un total partagé à répartir. */
 function rollAllCountries(countries: string[], min: number, max: number, priority: string[]): Record<string, number> {
-  const out: Record<string, number> = {};
-  for (const c of countries) {
-    const [subMin, subMax] = splitRangeForPriority(min, max, priority.includes(c));
-    out[c] = rollFakeCount(subMin, subMax);
-  }
-  return out;
+  return Object.fromEntries(
+    countries.map((c) => {
+      const [subMin, subMax] = splitRangeForPriority(min, max, priority.includes(c));
+      return [c, rollFakeCount(subMin, subMax)];
+    }),
+  );
 }
 
 @Injectable()

@@ -1,6 +1,7 @@
 import { request } from 'undici';
 import { ProxyItem } from '../proxy-item';
 import { BaseProxyProvider } from './base.provider';
+import { stripScriptBlocks } from '../../../common/utils/safe-text';
 
 /**
  * Port of `app/scraper/providers/groq_ai.py::GroqAIProvider`.
@@ -50,7 +51,7 @@ export class GroqAIProvider extends BaseProxyProvider {
   private async extractWithGroq(html: string): Promise<ProxyItem[]> {
     // Strip tags to keep prompt cheap
     const text = html
-      .replace(/<script[\s\S]*?<\/script>/g, ' ')
+      .replace(/[\s\S]*/, (t) => stripScriptBlocks(t))
       .replace(/<style[\s\S]*?<\/style>/g, ' ')
       .replace(/<[^>]+>/g, ' ')
       .replace(/\s+/g, ' ')

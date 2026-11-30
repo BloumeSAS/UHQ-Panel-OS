@@ -10,6 +10,7 @@ import { PrismaService } from '../../database/prisma.service';
 import { AddAddonDto, UpdateAddonDto } from './dto/addon.dto';
 import { AddonManifest } from './addon-manifest.types';
 import { loadOfficialAddons } from './official-addons-registry';
+import { stripTrailingSlashes } from '../../common/utils/safe-text';
 
 const MANIFEST_PATH = '/uhq-manifest.json';
 const FETCH_TIMEOUT_MS = 6_000;
@@ -43,7 +44,7 @@ export class AddonsService {
    */
   async fetchManifest(baseUrl: string): Promise<AddonManifest> {
     const resolvedBaseUrl = this.resolveBundledBaseUrl(baseUrl);
-    const url = `${resolvedBaseUrl.replace(/\/+$/, '')}${MANIFEST_PATH}`;
+    const url = `${stripTrailingSlashes(resolvedBaseUrl)}${MANIFEST_PATH}`;
     let raw: unknown;
     try {
       const res = await fetch(url, {
@@ -107,7 +108,7 @@ export class AddonsService {
   }
 
   async addAddon(dto: AddAddonDto) {
-    const baseUrl = dto.baseUrl.replace(/\/+$/, '');
+    const baseUrl = stripTrailingSlashes(dto.baseUrl);
 
     const existing = await this.prisma.addon.findUnique({ where: { baseUrl } });
     if (existing) throw new BadRequestException('Cet addon est déjà connecté.');
@@ -212,7 +213,7 @@ export class AddonsService {
   }
 
   async previewManifest(baseUrl: string): Promise<AddonManifest> {
-    return this.fetchManifest(baseUrl.replace(/\/+$/, ''));
+    return this.fetchManifest(stripTrailingSlashes(baseUrl));
   }
 
   // ─── Cron auto-refresh ────────────────────────────────────────────────────

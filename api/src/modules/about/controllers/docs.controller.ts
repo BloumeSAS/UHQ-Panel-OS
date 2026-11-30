@@ -137,7 +137,7 @@ export class DocsController {
     <script nonce="${res.locals.cspNonce}">
       Scalar.createApiReference(document.getElementById('scalar-app'), {
         spec: {
-          url: '/docs/spec?token=${token}'
+          url: ${JSON.stringify('/docs/spec?token=' + encodeURIComponent(token)).replace(/</g, '\\u003c')}
         },
         agent: {
           disabled: true

@@ -54,6 +54,7 @@ export function loadOfficialAddons(): OfficialAddonEntry[] {
 
 /** Répertoire où sont copiées les versions embarquées build (cf. Dockerfile) — un sous-dossier par slug. */
 export function bundledAddonDir(slug: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(slug)) throw new Error(`slug d'addon invalide : ${slug}`);
   const candidates = [
     join(__dirname, '..', '..', '..', 'addons', 'bundled', slug),
     join(__dirname, '..', '..', '..', '..', 'addons', 'bundled', slug),

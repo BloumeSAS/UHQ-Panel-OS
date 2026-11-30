@@ -31,6 +31,7 @@ import {
 } from './types';
 import type { BackendProxy } from '@prisma/client';
 import { BYTES_PER_GB } from '../../common/utils/units';
+import { secureRandom } from '../../common/utils/safe-text';
 
 /**
  * Port of `app/proxy_engine/server.py::ProxyServer`.
@@ -128,7 +129,9 @@ export class ProxyServerService implements OnModuleDestroy {
   private readonly failures = new FailureLog();
   /** Connexions NON encore authentifiées, par IP (plafonné : protège les descripteurs de fichiers). */
   private readonly preAuthByIp = new Map<string, number>();
-  private static readonly MAX_PREAUTH_PER_IP = 40;
+  // Large : un client légitime ouvre souvent des centaines de connexions d'un coup (logiciel à N threads) ; la vraie limite est
+  // celle de threads du compte. 40 coupait les rafales (≈ « limité à 100 sessions » vu du client). Garde-fou anti-descripteurs seulement.
+  private static readonly MAX_PREAUTH_PER_IP = 2000;
   /** Recherches de compte en cours (partagées entre connexions simultanées sur le même identifiant). */
   private readonly userLookups = new Map<string, Promise<any>>();
   /** Dernier log « refus » par IP : une inondation ne doit pas remplir le journal (mémoire, SSE, fichiers). */
@@ -930,7 +933,8 @@ export class ProxyServerService implements OnModuleDestroy {
       // compteur — limite de threads multipliée, et le dashboard "comptes
       // actifs" affichait ces noms temporaires sans leur bande passante.
       const acct: string = user.username;
-      const limit = user.threadsLimit ?? 100;
+      // Seule limite de connexions simultanées : celle du compte (0 / vide = illimité).
+      const limit = user.threadsLimit && user.threadsLimit > 0 ? user.threadsLimit : Number.POSITIVE_INFINITY;
       const currentThreads = this.activeThreads.get(acct) ?? 0;
       if (currentThreads >= limit) {
         if (this.shouldLogRefusal(clientIp)) this.logger.warn(`User ${acct} reached thread limit (${currentThreads}/${limit})`);
@@ -1340,6 +1344,8 @@ export class ProxyServerService implements OnModuleDestroy {
       let exhausted = false;
       let deadline: NodeJS.Timeout | null = null;
       let hedge: NodeJS.Timeout | null = null;
+      let firstFailed: (() => void) | null = null;
+      let headStartMs = 1200;
 
       const done = (res: { upstream: UpstreamProxy; socket: Socket } | null) => {
         if (settled) return;
@@ -1363,6 +1369,8 @@ export class ProxyServerService implements OnModuleDestroy {
           return;
         }
         if (settled) return;
+        // Avance du 1er candidat : ~2× sa latence connue (+300 ms), entre 0,8 s et 3 s.
+        if (launched === 1) headStartMs = Math.min(3000, Math.max(800, 2 * ((u as { averageLatency?: number | null }).averageLatency ?? ProxyServerService.UNKNOWN_LATENCY_MS) + 300));
         inflight += 1;
         const skipHandshake = isHttpMethod && (u.protocol ?? 'http').toLowerCase() === 'http';
         void this.tryUpstream(u, target, skipHandshake, onSocket, ProxyServerService.RACER_CONNECT_TIMEOUT_MS).then((sock) => {
@@ -1379,17 +1387,31 @@ export class ProxyServerService implements OnModuleDestroy {
             done({ upstream: u, socket: sock });
             return;
           }
+          if (firstFailed) firstFailed(); // le candidat seul a échoué : course complète tout de suite
           void launch(); // remplacement immédiat du concurrent tombé
           maybeGiveUp();
         });
       };
 
+      // ROTATION : le 1er candidat (tiré au sort, pondéré par le trust score) part SEUL avec une avance proportionnelle à sa latence
+      // connue. Avant, NUM_RACERS candidats partaient ensemble et le plus rapide gagnait presque toujours : sur une pool à plusieurs
+      // fournisseurs, tout le trafic finissait sur les 2 proxies aux meilleurs ms. La course complète ne démarre que si ce candidat
+      // tarde ou échoue (remplacement immédiat), ce qui divise aussi par ~5 les connexions ouvertes chez les fournisseurs.
+      let raceStarted = false;
+      const startRace = () => {
+        if (raceStarted || settled) return;
+        raceStarted = true;
+        for (let i = 1; i < NUM_RACERS; i++) void launch();
+        hedge = setInterval(() => {
+          void launch();
+          void launch();
+        }, HEDGE_MS);
+      };
+      firstFailed = startRace;
       deadline = setTimeout(() => done(null), budgetMs);
-      hedge = setInterval(() => {
-        void launch();
-        void launch();
-      }, HEDGE_MS);
-      for (let i = 0; i < NUM_RACERS; i++) void launch();
+      void launch().then(() => {
+        if (!raceStarted && !settled) setTimeout(startRace, headStartMs).unref?.();
+      });
     });
   }
 
@@ -1812,8 +1834,10 @@ export class ProxyServerService implements OnModuleDestroy {
     // Latence en 1/x (et non plus 1/x²) avec un plancher à 300 ms : avant, un proxy à 50 ms pesait 100× un proxy à 500 ms et, même
     // pénalisé, gagnait la majorité des tirages (constaté : 6 connexions sur 10 sur la même IP). Un proxy lent reste désavantagé,
     // mais les bons proxies se partagent réellement le trafic.
-    const lat = Math.max(latSec, 0.3);
-    let score = rate * (1 / lat);
+    // Rotation sur TOUTE la pool : poids en 1/√latence (plancher 0,5 s). 200 ms et 2 s ne pèsent plus que du simple au double ;
+    // le taux de succès et le délai de repos d'un proxy tout juste choisi font le reste.
+    const lat = Math.max(latSec, 0.5);
+    let score = rate * (1 / Math.sqrt(lat));
     const lastPick = this.lastPickedAt.get(p.id);
     if (lastPick) {
       const age = Date.now() - lastPick;
@@ -1839,7 +1863,7 @@ export class ProxyServerService implements OnModuleDestroy {
    */
   private static renderCountryFormat(format: string, originalUser: string, country: string): string {
     const codes = country.split(',').map((c) => c.trim()).filter(Boolean);
-    const target = codes[Math.floor(Math.random() * codes.length)] ?? country.trim();
+    const target = codes[Math.floor(secureRandom() * codes.length)] ?? country.trim();
     return format
       .replace(/\{user\}/g, originalUser)
       .replace(/\{COUNTRY\}/g, target.toUpperCase())
@@ -1883,7 +1907,7 @@ export class ProxyServerService implements OnModuleDestroy {
     if (items.length === 1) return items[0];
     const weights = items.map((p) => Math.max(this.trustScore(p as any), 0.0001));
     const totalWeight = weights.reduce((a, b) => a + b, 0);
-    let r = Math.random() * totalWeight;
+    let r = secureRandom() * totalWeight;
     for (let i = 0; i < items.length; i++) {
       r -= weights[i];
       if (r <= 0) return items[i];

@@ -1,12 +1,12 @@
-import { randomBytes } from 'crypto';
+import { randomInt } from 'crypto';
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
 /** Chaîne aléatoire URL-safe (réutilisée pour usernames, mots de passe, sessions). */
 export function randomString(len = 12): string {
   let out = '';
-  const buf = randomBytes(len);
-  for (let i = 0; i < len; i++) out += ALPHABET[buf[i] % ALPHABET.length];
+  // randomInt : tirage uniforme (le modulo d'un octet favorisait les premiers caractères de l'alphabet).
+  for (let i = 0; i < len; i++) out += ALPHABET[randomInt(ALPHABET.length)];
   return out;
 }
 
@@ -42,11 +42,15 @@ export function formatSubUser(u: any) {
  * (`example.com`), cohérent avec le format déjà utilisé par `publicProxyHost`.
  */
 export function normalizeDomain(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
-    .replace(/\/.*$/, '')
-    .replace(/:\d+$/, '');
+  // Sans expressions régulières (entrée saisie par un admin, mais aucun retour arrière possible) : schéma, chemin, puis port.
+  let s = raw.trim();
+  const scheme = s.indexOf('://');
+  if (scheme > 0 && /^[a-z][a-z0-9+.-]*$/i.test(s.slice(0, scheme))) s = s.slice(scheme + 3);
+  const slash = s.indexOf('/');
+  if (slash !== -1) s = s.slice(0, slash);
+  const colon = s.lastIndexOf(':');
+  if (colon !== -1 && colon < s.length - 1 && [...s.slice(colon + 1)].every((c) => c >= '0' && c <= '9')) s = s.slice(0, colon);
+  return s;
 }
 
 /**
