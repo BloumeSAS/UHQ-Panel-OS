@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.19.x
 
+### v2.19.2 — Nodes : IPv6 strict quand les IPv4 sont exclues
+- Addon Nodes 1.6.2 : IPv6 strict quand les IPv4 sont exclues (plus de repli IPv4).
+- [UHQ Panel OS v2.19.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.19.2)
+
 ### v2.19.1 — Nodes : option « Exclure les IPv4 » clarifiée
 - Addon Nodes 1.6.1 : option « Exclure les IPv4 » clarifiée (activée = IPv6 seulement dans le pool).
 - [UHQ Panel OS v2.19.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.19.1)
