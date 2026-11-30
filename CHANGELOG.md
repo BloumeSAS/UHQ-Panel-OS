@@ -2,6 +2,12 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.21.x
+
+### v2.21.0 — Nodes 1.8.0 : réglages avancés
+- Addon Nodes 1.8.0 : réglages avancés par node, réglages par défaut, options du script d'installation.
+- [UHQ Panel OS v2.21.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.21.0)
+
 ## v2.20.x
 
 ### v2.20.0 — Nodes 1.7.0 : IPv6 fiable et installation autonome
