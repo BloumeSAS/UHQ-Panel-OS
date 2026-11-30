@@ -55,7 +55,7 @@ RUN npm prune --production --legacy-peer-deps
 
 # ----- Stage 4 : runner -----------------------------------------
 # ----- Stage : sing-box (client V2Ray / VLESS / VMess / Trojan / Shadowsocks / WireGuard / Hysteria2, SANS privilèges) -----
-FROM alpine:3.20 AS singbox
+FROM alpine:3.24 AS singbox
 ARG TARGETARCH
 ARG SINGBOX_VERSION=1.14.4
 RUN apk add --no-cache curl tar  && case "${TARGETARCH:-amd64}" in arm64) A=arm64;; *) A=amd64;; esac  && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${A}-musl.tar.gz" -o /tmp/sb.tgz  && tar -xzf /tmp/sb.tgz -C /tmp && mv /tmp/sing-box-*/sing-box /sing-box && chmod +x /sing-box
