@@ -1,0 +1,66 @@
+# Dependabot — mises à jour des dépendances.
+# RÈGLE : aucune PR Dependabot n'est fusionnée sans que la CI (build API + Web, image Docker, revue des dépendances)
+# soit VERTE : c'est elle qui vérifie la compatibilité. Une version majeure qui casse le build reste ouverte et se corrige à la main.
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/api"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "api"]
+    commit-message:
+      prefix: "chore(deps)"
+    # Mineures + correctifs regroupés en UNE PR (moins de bruit) ; les versions MAJEURES arrivent une par une :
+    # elles cassent souvent la compatibilité et doivent passer la CI (build + typecheck) avant toute fusion.
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "npm"
+    directory: "/web"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    open-pull-requests-limit: 10
+    labels: ["dependencies", "web"]
+    commit-message:
+      prefix: "chore(deps)"
+    # Mineures + correctifs regroupés en UNE PR (moins de bruit) ; les versions MAJEURES arrivent une par une :
+    # elles cassent souvent la compatibilité et doivent passer la CI (build + typecheck) avant toute fusion.
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    labels: ["dependencies", "docker"]
+    commit-message:
+      prefix: "chore(docker)"
+    ignore:
+      # Node reste sur la même version majeure (LTS) : un changement de majeure se décide et se teste à la main.
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Europe/Paris"
+    labels: ["dependencies", "github-actions"]
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns: ["*"]

@@ -6,8 +6,8 @@ Only the latest minor release line receives security fixes. Always run the most 
 
 | Version | Supported |
 |---|---|
-| 2.15.x (latest) | ✅ |
-| < 2.15 | ❌ — please update |
+| 2.18.x (latest) | ✅ |
+| < 2.18 | ❌ — please update |
 
 Official add-ons follow the same rule: only their latest release is supported.
 
@@ -42,6 +42,13 @@ We will keep you informed, credit you in the release notes if you wish, and publ
 In scope: this repository (API, panel, proxy engine, Docker image) and the official add-ons (`BloumeSAS/UHQ-Addon-*`).
 
 Out of scope: vulnerabilities in third-party services, issues requiring a compromised administrator account or server, missing hardening on a self-hosted instance that the documentation asks you to configure (HTTPS, firewall, backups), and denial of service by volume.
+
+## Automated checks
+
+- **Dependabot**: weekly dependency, Docker and GitHub Actions updates, plus security updates. Every update must pass CI (API + Web build) before it is merged — major versions are never merged blindly.
+- **CodeQL** code scanning on every push and pull request.
+- **Secret scanning** with push protection.
+- **Dependency review** on pull requests (blocks known high / critical vulnerabilities and incompatible licenses).
 
 ## Hardening tips for operators
 
