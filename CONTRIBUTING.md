@@ -41,9 +41,26 @@ cd web && npx tsc --noEmit -p tsconfig.json && npm run build
 
 [Conventional Commits](https://www.conventionalcommits.org/) are used: `feat(scope): …`, `fix(scope): …`, `docs: …`, `chore: …`.
 
+## Good first issues
+
+New here? Look for issues labelled
+[`good first issue`](https://github.com/search?q=org%3ABloumeSAS+label%3A%22good+first+issue%22+state%3Aopen&type=issues)
+or [`help wanted`](https://github.com/search?q=org%3ABloumeSAS+label%3A%22help+wanted%22+state%3Aopen&type=issues)
+across all BloumeSAS repositories. Comment on the issue to say you are working on it, and ask questions there.
+
+## Dependencies
+
+- **Dependabot** opens weekly pull requests (minor and patch versions, grouped). They are merged **only when CI is green** — CI is what checks compatibility.
+- **Major versions** (NestJS, Vite, React, TypeScript…) are never bumped automatically: a major upgrade is its own pull request, tested by hand.
+- Pull requests adding a dependency with a known high / critical vulnerability or a GPL / AGPL license are blocked by the *Dependency review* check.
+
 ## Releases
 
-Releases are cut by the maintainers (version bump, tag, GitHub release, changelogs, Docker images on Docker Hub and GHCR).
+Releases are **automatic**: when code changed since the last version, no pull request is open, no CodeQL alert is open and CI is green, a patch version is published (tag, GitHub release, Docker image). Maintainers can still cut a release by hand.
+
+## Security
+
+Never report a vulnerability in a public issue: see [SECURITY.md](SECURITY.md).
 
 ## License
 
