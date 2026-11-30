@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.21.x
 
+### v2.21.1 — Nodes : fin de la boucle IPv6
+- Addon Nodes 1.8.1 : fin de la boucle IPv6 /48 ↔ /64 (adresses posées par paquets).
+- [UHQ Panel OS v2.21.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.21.1)
+
 ### v2.21.0 — Nodes 1.8.0 : réglages avancés
 - Addon Nodes 1.8.0 : réglages avancés par node, réglages par défaut, options du script d'installation.
 - [UHQ Panel OS v2.21.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.21.0)
