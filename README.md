@@ -136,6 +136,22 @@ Issues and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING
 
 Please **do not** open a public issue for a vulnerability. See [SECURITY.md](SECURITY.md).
 
+## 💛 Sponsors
+
+UHQ Panel OS, its add-ons and BloumeID are free and open source. Sponsors fund test servers, hosting and development time.
+
+<p align="center">
+<a href="https://github.com/sponsors/BloumeSAS"><img src="https://uhq-panel-os-docs.bloume.fr/sponsors.svg" alt="Sponsors" width="800" /></a>
+</p>
+
+<p align="center">
+
+[![Sponsor](https://img.shields.io/badge/Sponsor-BloumeSAS-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/BloumeSAS)
+
+</p>
+
+The list updates automatically from [GitHub Sponsors](https://github.com/sponsors/BloumeSAS) — see [all sponsors and tiers](https://uhq-panel-os-docs.bloume.fr/en/sponsors). Contact: sponsor@bloume.fr
+
 ## License
 
 [MIT](LICENSE) © [Bloume SAS](https://bloume.fr). Sponsored by [UHQ.Monster](https://uhq.monster).
