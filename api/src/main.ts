@@ -8,7 +8,7 @@ import helmet from 'helmet';
 import { randomBytes } from 'crypto';
 import { json, urlencoded } from 'express';
 import { join } from 'path';
-import { readFileSync, statSync } from 'fs';
+import { closeSync, fstatSync, openSync, readFileSync } from 'fs';
 import { AppModule, resolveWebDist } from './app.module';
 import { ProxyServerService } from './modules/proxy-engine/proxy-server.service';
 import { BundledAddonsService } from './modules/addons/bundled-addons.service';
@@ -242,14 +242,19 @@ async function bootstrap() {
   const indexPath = join(resolveWebDist(), 'index.html');
   let indexCache: { mtimeMs: number; html: string } | null = null;
   const readIndex = (): string | null => {
+    // Date de modification et contenu lus sur le MÊME descripteur (pas de course entre « stat » et « lecture »).
+    let fd: number | null = null;
     try {
-      const { mtimeMs } = statSync(indexPath);
+      fd = openSync(indexPath, 'r');
+      const { mtimeMs } = fstatSync(fd);
       if (!indexCache || indexCache.mtimeMs !== mtimeMs) {
-        indexCache = { mtimeMs, html: readFileSync(indexPath, 'utf8') };
+        indexCache = { mtimeMs, html: readFileSync(fd, 'utf8') };
       }
       return indexCache.html;
     } catch {
       return null;
+    } finally {
+      if (fd !== null) closeSync(fd);
     }
   };
   app.use((req: any, res: any, next: any) => {

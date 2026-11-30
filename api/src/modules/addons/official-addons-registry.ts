@@ -54,10 +54,13 @@ export function loadOfficialAddons(): OfficialAddonEntry[] {
 
 /** Répertoire où sont copiées les versions embarquées build (cf. Dockerfile) — un sous-dossier par slug. */
 export function bundledAddonDir(slug: string): string {
-  if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(slug)) throw new Error(`slug d'addon invalide : ${slug}`);
+  // Le chemin n'est JAMAIS construit avec la valeur reçue : uniquement avec le slug d'une entrée du registre officiel (addons.json).
+  const entry = loadOfficialAddons().find((e) => e.slug === slug);
+  if (!entry || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(entry.slug)) throw new Error(`addon inconnu : ${String(slug).slice(0, 40)}`);
+  const safeSlug = entry.slug;
   const candidates = [
-    join(__dirname, '..', '..', '..', 'addons', 'bundled', slug),
-    join(__dirname, '..', '..', '..', '..', 'addons', 'bundled', slug),
+    join(__dirname, '..', '..', '..', 'addons', 'bundled', safeSlug),
+    join(__dirname, '..', '..', '..', '..', 'addons', 'bundled', safeSlug),
   ];
   return candidates.find((p) => existsSync(p)) ?? candidates[0];
 }
