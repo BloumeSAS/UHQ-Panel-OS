@@ -7,6 +7,7 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { AddonPageBar } from '@/components/AddonPageBar';
 import { ResellerProxyDialog, PoolProxyRef } from '@/components/ResellerProxyDialog';
 import { VpnDialog } from '@/components/VpnDialog';
+import { ProxyFileDrop, FileScan } from '@/components/ProxyFileDrop';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
@@ -810,6 +811,8 @@ function ImportDialog({ onDone }: { onDone: () => void }) {
   const [countryFormat, setCountryFormat] = useState('');
   const [result, setResult] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scan, setScan] = useState<FileScan | null>(null);
+  const [testAfter, setTestAfter] = useState(true);
 
   const { data: pools } = useQuery({
     queryKey: ['proxy-pools'],
@@ -822,14 +825,27 @@ function ImportDialog({ onDone }: { onDone: () => void }) {
     setBusy(true);
     setResult('');
     try {
-      const { data } = await api.post('/monitoring/proxies/import', {
-        text,
-        protocol: protocol || undefined,
-        pool: pool || undefined,
-        countryFormat: countrySelectable && countryFormat ? countryFormat : undefined,
-      });
+      // Gros fichiers : envoi par paquets de 20 000 lignes (limite de taille des requêtes).
+      const lines = text.split(/\r?\n/).filter((l) => l.trim());
+      let imported = 0;
+      let message = '';
+      for (let i = 0; i < lines.length; i += 20000) {
+        if (lines.length > 20000) setResult(`${Math.min(i + 20000, lines.length).toLocaleString()} / ${lines.length.toLocaleString()}…`);
+        const { data: part } = await api.post('/monitoring/proxies/import', {
+          text: lines.slice(i, i + 20000).join('\n'),
+          protocol: protocol || undefined,
+          pool: pool || undefined,
+          countryFormat: countrySelectable && countryFormat ? countryFormat : undefined,
+        });
+        imported += Number(part.imported) || 0;
+        message = part.message;
+      }
+      const data = { imported, message: lines.length > 20000 ? `${imported} proxies importés` : message };
       setResult(data.message);
       setText('');
+      setScan(null);
+      // Vérification automatique : un cycle du checker teste les proxies importés (vivant, latence, pays réel).
+      if (testAfter && data.imported > 0) void api.post('/checker/run').catch(() => {});
       setTimeout(() => { setOpen(false); setResult(''); }, 1500);
       onDone();
     } catch (err) {
@@ -856,6 +872,17 @@ function ImportDialog({ onDone }: { onDone: () => void }) {
               Formats supportés : <code>ip:port</code>, <code>host:port</code>, <code>host:port:user:pass</code>, <code>user:pass@host:port</code> (un par ligne).
             </p>
           </div>
+          <ProxyFileDrop existing={text} onLoaded={(txt, sc) => { setText(txt); setScan(sc); }} />
+          {scan && (
+            <p className="text-xs rounded-md bg-primary/5 border border-primary/20 px-2.5 py-1.5">
+              {t('pool.files.summary')
+                .replace('{files}', String(scan.files))
+                .replace('{valid}', String(scan.valid))
+                .replace('{dup}', String(scan.duplicates))
+                .replace('{invalid}', String(scan.invalid))}
+              {scan.skipped > 0 && ` ${t('pool.files.skipped').replace('{n}', String(scan.skipped))}`}
+            </p>
+          )}
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
@@ -928,6 +955,10 @@ function ImportDialog({ onDone }: { onDone: () => void }) {
             )}
           </div>
 
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm">{t('pool.files.testAfter')}</p>
+            <Switch checked={testAfter} onCheckedChange={setTestAfter} />
+          </div>
           {result && (
             <div className={`p-2.5 rounded-md text-xs font-semibold ${result.toLowerCase().includes('erreur') ? 'bg-destructive/10 text-destructive' : 'bg-emerald-500/10 text-emerald-500'}`}>
               {result}

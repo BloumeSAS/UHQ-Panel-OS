@@ -314,6 +314,13 @@ const fr: Language = {
 
     'pool.import': 'Importer des proxies',
     'pool.importHint': '1 par ligne : ip:port ou proto://ip:port (ou ip:port:user:pass).',
+    'pool.files.drop': 'Glissez ici des fichiers ou un dossier de proxies (txt, csv, json…) : le contenu est analysé automatiquement.',
+    'pool.files.reading': 'Analyse des fichiers…',
+    'pool.files.pickFiles': 'Choisir des fichiers',
+    'pool.files.pickFolder': 'Choisir un dossier',
+    'pool.files.summary': '{files} fichier(s) lu(s) : {valid} proxies ajoutés, {dup} doublons ignorés, {invalid} lignes non reconnues.',
+    'pool.files.skipped': '{n} fichier(s) ignoré(s) (pas du texte ou plus de 20 Mo).',
+    'pool.files.testAfter': 'Tester automatiquement après l’import',
     'pool.forceProtocol': 'Forcer le protocole (sinon détecté)',
     'pool.fallbackProxy': 'Proxy de secours (fallback)',
     'pool.fallbackProxyHint': 'Tout type accepté : résidentiel, datacenter ou mobile. Utilisé si le pool est épuisé.',
