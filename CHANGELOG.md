@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.19.x
 
+### v2.19.1 — Nodes : option « Exclure les IPv4 » clarifiée
+- Addon Nodes 1.6.1 : option « Exclure les IPv4 » clarifiée (activée = IPv6 seulement dans le pool).
+- [UHQ Panel OS v2.19.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.19.1)
+
 ### v2.19.0 — Rotation sur toute la catégorie, sans limite cachée, sécurité
 - Moteur : rotation sur toute la catégorie (plus seulement les 2 proxies les plus rapides), une seule connexion fournisseur par connexion client.
 - Plus de limite cachée de connexions : seule la limite de threads du compte s'applique (vide ou 0 = illimité).
