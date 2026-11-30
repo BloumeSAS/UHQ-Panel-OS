@@ -150,15 +150,14 @@ export class ProxyPoolsService {
         fakeIpCountByCountry = rollAllCountries(countries, min, max, priority);
       } else {
         const existingMap = (existing?.fakeIpCountByCountry as Record<string, number> | null) ?? {};
-        fakeIpCountByCountry = {};
-        for (const c of countries) {
-          if (existingMap[c] !== undefined) {
-            fakeIpCountByCountry[c] = existingMap[c];
-          } else {
+        // Construit sans écriture dynamique de propriété (codes pays venus de la requête).
+        fakeIpCountByCountry = Object.fromEntries(
+          countries.map((c) => {
+            if (Object.prototype.hasOwnProperty.call(existingMap, c)) return [c, existingMap[c]];
             const [subMin, subMax] = splitRangeForPriority(min, max, priority.includes(c));
-            fakeIpCountByCountry[c] = rollFakeCount(subMin, subMax);
-          }
-        }
+            return [c, rollFakeCount(subMin, subMax)];
+          }),
+        );
       }
     }
 
