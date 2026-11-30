@@ -2,6 +2,15 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.19.x
+
+### v2.19.0 — Rotation sur toute la catégorie, sans limite cachée, sécurité
+- Moteur : rotation sur toute la catégorie (plus seulement les 2 proxies les plus rapides), une seule connexion fournisseur par connexion client.
+- Plus de limite cachée de connexions : seule la limite de threads du compte s'applique (vide ou 0 = illimité).
+- Sécurité : dépendances corrigées (0 faille), CodeQL sur tous les dépôts, page /docs durcie.
+- Addons officiels : NestJS 11 et dépendances corrigées (Wallet 1.5.0, Orders 1.7.0, Analytics 1.2.0, Reseller 1.3.0, Promo Codes 1.1.0, Vitrine 1.3.0, Tickets 1.1.0, Referral 1.1.0, Status 1.1.0, Security 1.1.0, Nodes 1.6.0).
+- [UHQ Panel OS v2.19.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.19.0)
+
 ## v2.18.x
 
 ### v2.18.0 — Nodes 1.5.0, 2000 tunnels OpenVPN, test IPv6
