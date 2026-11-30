@@ -4,7 +4,8 @@
 import { randomInt } from 'crypto';
 
 /** Retire les « / » finaux (ex. URL de base). */
-export function stripTrailingSlashes(s: string): string {
+export function stripTrailingSlashes(input: string): string {
+  const s = String(input); // un paramètre de requête peut arriver en tableau (?x=a&x=b) : toujours traité comme une chaîne
   let end = s.length;
   while (end > 0 && s.charCodeAt(end - 1) === 47) end--;
   return s.slice(0, end);
