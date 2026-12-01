@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.22.x
 
+### v2.22.1 — Nodes : fini les « hors ligne » à tort
+- Addon Nodes 1.8.2 : plus de « hors ligne » à tort pendant la préparation réseau.
+- [UHQ Panel OS v2.22.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.22.1)
+
 ### v2.22.0 — Pool : import de fichiers et dossiers
 - Pool : import de fichiers ou de dossiers de proxies (analyse automatique, doublons supprimés, test après import).
 - [UHQ Panel OS v2.22.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.22.0)
