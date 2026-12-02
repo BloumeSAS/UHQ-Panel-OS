@@ -1,6 +1,6 @@
 {
   "name": "uhq-panel-os",
-  "version": "2.23.0",
+  "version": "2.24.0",
   "description": "UHQ Panel OS by Bloume.fr — passerelle proxy NestJS + panel React (admin/user)",
   "private": true,
   "scripts": {
@@ -44,7 +44,7 @@
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "tar": "^8.0.2",
+    "tar": "^8.1.0",
     "undici": "^6.19.8",
     "ws": "^8.23.0"
   },
@@ -60,6 +60,9 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.5.3"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "overrides": {
     "multer": "2.5.0",

@@ -9,7 +9,7 @@
 # ---------------------------------------------------------------
 
 # ----- Stage 1 : panel React ------------------------------------
-FROM node:20-alpine AS web-builder
+FROM node:22-alpine AS web-builder
 WORKDIR /web
 COPY web/package*.json ./
 RUN npm install --no-audit --no-fund --legacy-peer-deps
@@ -21,7 +21,7 @@ RUN npm run build
 # Ajouter un futur addon officiel embarqué = ajouter une entrée avec
 # "bundlePort" + "repository" dans addons/addons.json — RIEN à changer ici,
 # le script boucle dynamiquement sur ce fichier (voir addons/build-bundled.sh).
-FROM node:20-alpine AS addons-builder
+FROM node:22-alpine AS addons-builder
 RUN apk add --no-cache git jq
 WORKDIR /addons-build
 COPY addons/addons.json addons/build-bundled.sh ./
@@ -29,7 +29,7 @@ RUN chmod +x build-bundled.sh && ./build-bundled.sh
 
 
 # ----- Stage 3 : backend NestJS (dossier api/) ------------------
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 
 # Prisma needs OpenSSL at build time to download the correct engine
@@ -60,7 +60,7 @@ ARG TARGETARCH
 ARG SINGBOX_VERSION=1.14.4
 RUN apk add --no-cache curl tar  && case "${TARGETARCH:-amd64}" in arm64) A=arm64;; *) A=amd64;; esac  && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${A}-musl.tar.gz" -o /tmp/sb.tgz  && tar -xzf /tmp/sb.tgz -C /tmp && mv /tmp/sing-box-*/sing-box /sing-box && chmod +x /sing-box
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8000

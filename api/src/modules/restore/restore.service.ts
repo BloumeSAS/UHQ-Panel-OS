@@ -401,30 +401,30 @@ export class RestoreService implements OnModuleInit {
    * 1re passe sur l'archive : repère `PG_VERSION` (nombre de dossiers à retirer), refuse les
    * archives piégées (trop d'entrées, taille décompressée démesurée, chemins hors dossier).
    */
-  private analyze(file: string): Promise<number> {
-    return new Promise((resolve, reject) => {
-      let entries = 0;
-      let total = 0;
-      let strip: number | null = null;
-      const head = Buffer.alloc(2);
-      try {
-        const fd = openSync(file, 'r');
-        readSync(fd, head, 0, 2, 0);
-        closeSync(fd);
-      } catch {
-        return reject(new RestoreError('notArchive'));
-      }
-      if (head[0] !== 0x1f || head[1] !== 0x8b) return reject(new RestoreError('notArchive'));
+  private async analyze(file: string): Promise<number> {
+    let entries = 0;
+    let total = 0;
+    let strip: number | null = null;
+    const head = Buffer.alloc(2);
+    try {
+      const fd = openSync(file, 'r');
+      readSync(fd, head, 0, 2, 0);
+      closeSync(fd);
+    } catch {
+      throw new RestoreError('notArchive');
+    }
+    if (head[0] !== 0x1f || head[1] !== 0x8b) throw new RestoreError('notArchive');
 
-      const parser = tar.t({
-        onReadEntry: (entry: any) => {
+    try {
+      await tar.list({
+        file,
+        // Le rapport de décompression par défaut (1000) refuse des fichiers PostgreSQL très compressibles (pages vides) :
+        // la taille totale est bornée ci-dessous par MAX_UNPACKED_BYTES.
+        maxDecompressionRatio: Number.POSITIVE_INFINITY,
+        onEntry: (entry: any) => {
           entries++;
           total += entry.size ?? 0;
-          if (entries > MAX_ENTRIES || total > MAX_UNPACKED_BYTES) {
-            reject(new RestoreError('tooLarge'));
-            (parser as any).abort?.(new Error('limit'));
-            return;
-          }
+          if (entries > MAX_ENTRIES || total > MAX_UNPACKED_BYTES) throw new RestoreError('tooLarge');
           const parts = String(entry.path).split('/').filter((p: string) => p && p !== '.');
           if (parts[parts.length - 1] === 'PG_VERSION' && entry.type === 'File') {
             const depth = parts.length - 1;
@@ -432,17 +432,14 @@ export class RestoreService implements OnModuleInit {
           }
         },
       } as any);
-      createReadStream(file)
-        .on('error', () => reject(new RestoreError('notArchive')))
-        .pipe(parser as any)
-        .on('error', () => reject(new RestoreError('notArchive')))
-        .on('end', () => {
-          if (entries === 0) return reject(new RestoreError('notArchive'));
-          if (strip === null) return reject(new RestoreError('notPgdata'));
-          if (strip > 3) return reject(new RestoreError('notPgdata'));
-          resolve(strip);
-        });
-    });
+    } catch (e) {
+      if (e instanceof RestoreError) throw e;
+      throw new RestoreError('notArchive');
+    }
+    if (entries === 0) throw new RestoreError('notArchive');
+    if (strip === null) throw new RestoreError('notPgdata');
+    if ((strip as number) > 3) throw new RestoreError('notPgdata');
+    return strip as number;
   }
 
   private async extract(file: string, dest: string, strip: number) {
@@ -452,7 +449,8 @@ export class RestoreService implements OnModuleInit {
       cwd: dest,
       strip,
       preservePaths: false,
-      noChmod: false,
+      chmod: true,
+      maxDecompressionRatio: Number.POSITIVE_INFINITY,
       // fichiers et dossiers uniquement : pas de liens (symboliques/durs), périphériques, FIFO…
       filter: (path: string, entry: any) => {
         const ok = entry.type === 'File' || entry.type === 'Directory';
