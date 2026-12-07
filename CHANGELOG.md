@@ -4,6 +4,11 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.26.x
 
+### v2.26.1 — Performance moteur et nodes IPv6
+- Moteur : sélection d'amont plus rapide sur les gros pools.
+- Nodes IPv6 : synchronisation des lignes beaucoup plus légère (index + mises à jour ciblées).
+- [UHQ Panel OS v2.26.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.26.1)
+
 ### v2.26.0 — Webhook sortant, OpenAPI, SDK, taux de réussite par site
 - Webhook sortant signé (`quota.exceeded`, `system.alert`).
 - Spécification OpenAPI de l'API publique `/api/v1` et SDK Python/Node.
