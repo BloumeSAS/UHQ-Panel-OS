@@ -27,6 +27,18 @@ export class CommonController {
     private readonly engine: ProxyServerService,
   ) {}
 
+  @ApiOperation({ summary: 'Spécification OpenAPI 3 de l'API publique /api/v1 (uniquement ces routes), pour générer un SDK.' })
+  @Get('openapi.json')
+  @Scopes('read:proxies')
+  openapi() {
+    const spec = JSON.parse(JSON.stringify((global as any).swaggerDocument ?? {}));
+    const paths: Record<string, unknown> = {};
+    for (const [path, val] of Object.entries(spec.paths ?? {})) if (path.startsWith('/api/v1/')) paths[path] = val;
+    spec.paths = paths;
+    spec.info = { ...(spec.info ?? {}), title: 'UHQ Panel OS — API publique v1', description: 'Authentification : en-tête X-API-Key (ou Basic/Bearer).' };
+    return spec;
+  }
+
   @ApiOperation({ summary: 'Statistiques globales du pool partagé (par provider et protocole).' })
   @ApiOkResponse({
     schema: {
