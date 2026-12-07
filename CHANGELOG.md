@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.26.x
+
+### v2.26.0 — Webhook sortant, OpenAPI, SDK, taux de réussite par site
+- Webhook sortant signé (`quota.exceeded`, `system.alert`).
+- Spécification OpenAPI de l'API publique `/api/v1` et SDK Python/Node.
+- Taux de réussite par site cible et par catégorie (Analytics).
+- [UHQ Panel OS v2.26.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.26.0)
+
 ## v2.25.x
 
 ### v2.25.0 — Options d'identifiant, règles de retry, journal des requêtes
