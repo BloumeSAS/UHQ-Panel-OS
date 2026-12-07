@@ -121,7 +121,11 @@ export class NodesController {
     }
     // État et catégorie des lignes conservées (la node peut repasser en ligne / hors ligne, la catégorie avoir été renommée).
     await this.prisma.backendProxy.updateMany({
-      where: { tags: { startsWith: `node:${nodeId},` } },
+      // Seulement les lignes qui diffèrent : avant, les 50 000 lignes d'une node étaient réécrites à chaque synchronisation (toutes les 2 min).
+      where: {
+        tags: { startsWith: `node:${nodeId},` },
+        OR: [{ isWorking: !online }, { pool: { not: pool } }, { pool: null }, { isBlacklisted: true }, { archived: true }, ...(online ? [{ failCount: { gt: 0 } }] : [])],
+      },
       data: { isWorking: online, pool, isBlacklisted: false, archived: false, ...(online ? { failCount: 0 } : {}) },
     });
     return { status: 'success', total: lines.length, added: fresh.length, removed: stale.length };

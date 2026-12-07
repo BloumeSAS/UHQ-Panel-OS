@@ -403,6 +403,8 @@ model BackendProxy {
   @@index([isBlacklisted])
   @@index([provider])
   @@index([archived])
+  // Les lignes des nodes sont retrouvées par `tags LIKE 'node:<id>,%'` : sans cette classe d'opérateurs, PostgreSQL parcourt toute la table.
+  @@index([tags(ops: raw("text_pattern_ops"))])
 }
 
 model TargetBlock {
