@@ -187,6 +187,9 @@ export class ProxyServerService implements OnModuleDestroy {
   private readonly customUpstreamCache = new Map<string, UpstreamProxy[]>();
   /** Top-N best-performing working proxies (refreshed every 30s) */
   private proxyPoolCache: UpstreamProxy[] = [];
+  /** Cache indexé par catégorie (évite de refiltrer tout le cache à chaque connexion) et amonts retirés depuis le dernier rechargement. */
+  private poolIndex = new Map<string, UpstreamProxy[]>();
+  private removedIds = new Set<string>();
   private proxyMapCache = new Map<string, UpstreamProxy>();
   /**
    * Dernière sélection d'un upstream (par id) — sert à pénaliser temporairement
@@ -263,8 +266,7 @@ export class ProxyServerService implements OnModuleDestroy {
       this.userListCache = new Map(users.map((u) => [u.username, u]));
       const proxies = await this.loadProxyPoolCache();
       if (proxies.length > 0) {
-        this.proxyPoolCache = proxies;
-        this.proxyMapCache = new Map(this.proxyPoolCache.map((p) => [p.id, p]));
+        this.setProxyPoolCache(proxies);
       }
       await this.reloadBannedIps();
       this.logger.log('Caches pre-warmed (users & proxies).');
@@ -461,8 +463,7 @@ export class ProxyServerService implements OnModuleDestroy {
         await this.prisma.ensureConnection();
         const proxies = await this.loadProxyPoolCache();
         if (proxies.length > 0) {
-          this.proxyPoolCache = proxies;
-          this.proxyMapCache = new Map(this.proxyPoolCache.map((p) => [p.id, p]));
+          this.setProxyPoolCache(proxies);
         }
       } catch (e) {
         this.logger.error(`Failed to refresh proxy pool cache: ${e}`);
@@ -1378,7 +1379,7 @@ export class ProxyServerService implements OnModuleDestroy {
     if (this.tlsRejects.size > 20_000) this.tlsRejects.clear();
     this.tlsRejects.set(upstream.id, n);
     this.proxyMapCache.delete(upstream.id);
-    this.proxyPoolCache = this.proxyPoolCache.filter((p) => p.id !== upstream.id);
+    this.dropFromCache(upstream.id);
     if (n < 2) {
       // Marqué KO en base (même règle qu'un échec de connexion) : sinon le
       // refresh 30 s du cache le remettait aussitôt dans le tirage.
@@ -1701,7 +1702,7 @@ export class ProxyServerService implements OnModuleDestroy {
           if (permanent) {
             this.logger.warn(`🚫 Permanent blacklist: ${upstream.url}`);
             this.proxyMapCache.delete(upstream.id);
-            this.proxyPoolCache = this.proxyPoolCache.filter((p) => p.id !== upstream.id);
+            this.dropFromCache(upstream.id);
             await this.prisma.backendProxy.update({
               where: { id: upstream.id },
               data: { isWorking: false, isBlacklisted: true },
@@ -1712,7 +1713,7 @@ export class ProxyServerService implements OnModuleDestroy {
             // avant, il y restait jusqu'au refresh 30 s et continuait d'être
             // tiré au sort — chaque connexion retombait sur des proxies morts.
             this.proxyMapCache.delete(upstream.id);
-            this.proxyPoolCache = this.proxyPoolCache.filter((p) => p.id !== upstream.id);
+            this.dropFromCache(upstream.id);
             await this.prisma.backendProxy.update({
               where: { id: upstream.id },
               data: { isWorking: false },
@@ -2019,17 +2020,38 @@ export class ProxyServerService implements OnModuleDestroy {
   }
 
   /** Tirage pondéré (roulette wheel) parmi une liste selon leur trust score. */
+  private setProxyPoolCache(proxies: UpstreamProxy[]): void {
+    const index = new Map<string, UpstreamProxy[]>();
+    for (const p of proxies) {
+      if (!p.pool) continue;
+      let l = index.get(p.pool);
+      if (!l) index.set(p.pool, (l = []));
+      l.push(p);
+    }
+    this.proxyPoolCache = proxies;
+    this.poolIndex = index;
+    this.removedIds = new Set();
+    this.proxyMapCache = new Map(proxies.map((p) => [p.id, p]));
+  }
+
+  /** Retire un amont du cache en O(1) (avant : copie du tableau entier à chaque échec) ; effectif jusqu'au prochain rechargement. */
+  private dropFromCache(id: string): void {
+    this.removedIds.add(id);
+    this.proxyMapCache.delete(id);
+  }
+
   private weightedPick<T extends { id: string }>(items: T[]): T | null {
     if (items.length === 0) return null;
     if (items.length === 1) return items[0];
-    const weights = items.map((p) => Math.max(this.trustScore(p as any), 0.0001));
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    let r = secureRandom() * totalWeight;
-    for (let i = 0; i < items.length; i++) {
-      r -= weights[i];
-      if (r <= 0) return items[i];
+    // Un seul passage, sans tableau de poids : tirage pondéré en flux (chaque élément remplace le choix courant avec la probabilité w / somme cumulée).
+    let total = 0;
+    let chosen = items[0];
+    for (const it of items) {
+      const w = Math.max(this.trustScore(it as any), 0.0001);
+      total += w;
+      if (secureRandom() * total < w) chosen = it;
     }
-    return items[items.length - 1];
+    return chosen;
   }
 
   private markPicked(id: string) {
@@ -2053,19 +2075,21 @@ export class ProxyServerService implements OnModuleDestroy {
       if (this.tempBans.size > 0) excludeIds = [...excludeIds, ...this.tempBans.keys()];
     }
     if (this.proxyPoolCache.length > 0) {
-      let pool = this.proxyPoolCache;
-      if (poolName) pool = pool.filter((p) => p.pool === poolName);
+      const base = poolName ? this.poolIndex.get(poolName) ?? [] : this.proxyPoolCache;
+      const excluded = excludeIds.length > 0 ? new Set(excludeIds) : null;
+      // Un proxy "pays sélectionnable" (countryFormat renseigné) matche n'importe quel pays demandé — son username est réécrit à la volée
+      // plus bas (cf. applyCountrySelector), son `country` stocké n'a pas à correspondre (souvent null/générique pour ce genre de proxy).
+      const countries = country ? new Set(country.split(',').map((c) => c.trim().toUpperCase())) : null;
+      const hasRemoved = this.removedIds.size > 0;
       // VPN : seuls ceux dont le tunnel tourne MAINTENANT sont candidats (le pool peut en contenir bien plus que de tunnels actifs : rotation).
-      pool = pool.filter((p) => (p.provider !== 'VPN' && p.provider !== 'VPNGate') || this.vpnTunnels.isUp(p.id));
-      if (country) {
-        const countries = country.split(',').map((c) => c.trim().toUpperCase());
-        // Un proxy "pays sélectionnable" (countryFormat renseigné) matche
-        // n'importe quel pays demandé — son username est réécrit à la volée
-        // plus bas (cf. applyCountrySelector), son `country` stocké n'a pas
-        // à correspondre (souvent null/générique pour ce genre de proxy).
-        pool = pool.filter((p) => (p.country && countries.includes(p.country)) || this.isCountrySelectable(p));
+      const pool: UpstreamProxy[] = [];
+      for (const p of base) {
+        if (hasRemoved && this.removedIds.has(p.id)) continue;
+        if (excluded && excluded.has(p.id)) continue;
+        if ((p.provider === 'VPN' || p.provider === 'VPNGate') && !this.vpnTunnels.isUp(p.id)) continue;
+        if (countries && !((p.country && countries.has(p.country)) || this.isCountrySelectable(p))) continue;
+        pool.push(p);
       }
-      if (excludeIds.length > 0) pool = pool.filter((p) => !excludeIds.includes(p.id));
       if (pool.length > 0) {
         // Tirage pondéré par trust score sur TOUT le sous-ensemble filtré
         // (pool/pays/exclusions) — pas de fenêtre "top-N" arbitraire : depuis
