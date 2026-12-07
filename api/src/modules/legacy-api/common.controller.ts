@@ -27,7 +27,7 @@ export class CommonController {
     private readonly engine: ProxyServerService,
   ) {}
 
-  @ApiOperation({ summary: 'Spécification OpenAPI 3 de l'API publique /api/v1 (uniquement ces routes), pour générer un SDK.' })
+  @ApiOperation({ summary: 'Spécification OpenAPI 3 de l’API publique /api/v1 (uniquement ces routes), pour générer un SDK.' })
   @Get('openapi.json')
   @Scopes('read:proxies')
   openapi() {
