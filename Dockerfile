@@ -60,7 +60,8 @@ ARG TARGETARCH
 ARG SINGBOX_VERSION=1.14.4
 RUN apk add --no-cache curl tar  && case "${TARGETARCH:-amd64}" in arm64) A=arm64;; *) A=amd64;; esac  && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${A}-musl.tar.gz" -o /tmp/sb.tgz  && tar -xzf /tmp/sb.tgz -C /tmp && mv /tmp/sing-box-*/sing-box /sing-box && chmod +x /sing-box
 
-FROM node:22-alpine AS runner
+# Alpine 3.22 : dernière version qui fournit postgresql16 (restauration de sauvegardes PGDATA 16) ; node:22-alpine flottant est passé à 3.25.
+FROM node:22-alpine3.22 AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8000

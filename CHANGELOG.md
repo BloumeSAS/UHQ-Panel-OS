@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.24.x
 
+### v2.24.1 — Image Docker : base Alpine 3.22 (postgresql16)
+- Image Docker : base figée sur `node:22-alpine3.22` (PostgreSQL 16 requis par la restauration de sauvegarde) ; dépendances mises à jour.
+- [UHQ Panel OS v2.24.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.24.1)
+
 ### v2.24.0 — Node 22, tar 8 et ws corrigés
 - Runtime Node 22 ; tar 8.1 (restauration de sauvegarde) et ws 8.23.1 : 0 faille connue.
 - [UHQ Panel OS v2.24.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.24.0)
