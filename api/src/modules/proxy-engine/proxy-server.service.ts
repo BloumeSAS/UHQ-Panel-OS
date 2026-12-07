@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { RequestLog } from './request-log';
 import { FailureLog, type FailureReason } from './failure-log';
 import { createServer, Server as NetServer, Socket } from 'net';
 import { URL } from 'url';
@@ -133,6 +134,7 @@ export class ProxyServerService implements OnModuleDestroy {
   private userListCache = new Map<string, any>();
   /** Connexions refusées récentes (en mémoire) — « pourquoi ça ne marche pas ? ». */
   private readonly failures = new FailureLog();
+  private readonly requests = new RequestLog();
   /** Connexions NON encore authentifiées, par IP (plafonné : protège les descripteurs de fichiers). */
   private readonly preAuthByIp = new Map<string, number>();
   // Large : un client légitime ouvre souvent des centaines de connexions d'un coup (logiciel à N threads) ; la vraie limite est
@@ -581,6 +583,16 @@ export class ProxyServerService implements OnModuleDestroy {
     return this.failures.forUser(username, limit);
   }
 
+  /** Vue CLIENT (aucun champ interne). */
+  getAccountRequests(username: string, limit = 50) {
+    return this.requests.forUser(username, limit);
+  }
+
+  /** Vue ADMIN (inclut l'amont et la catégorie). */
+  getRecentRequests(limit = 100) {
+    return this.requests.recent(limit);
+  }
+
   getRecentFailures(limit = 100) {
     return this.failures.recent(limit);
   }
@@ -778,6 +790,8 @@ export class ProxyServerService implements OnModuleDestroy {
     // Compte (vrai username) sous lequel ce tunnel est enregistré dans
     // `accountSockets` — retiré dans le `finally`.
     let accountKey: string | null = null;
+    // Requête servie (journal des requêtes) : renseigné quand l'amont est prêt, écrit dans le `finally`.
+    let served: { host: string; method: string; started: number; pool: string | null } | null = null;
 
     // Ajouté juste avant le try : le `finally` garantit le retrait (un ajout
     // plus tôt fuirait sur les retours anticipés, ex. IP bannie).
@@ -1141,6 +1155,7 @@ export class ProxyServerService implements OnModuleDestroy {
       // (top domaines visités) pour tout CONNECT sans header Host.
       this.trackUpstreamOpen(winner.upstream, user.username);
       openUpstreamId = winner.upstream.id;
+      served = { host: hostKey, method, started: tReady, pool: effectivePool ?? null };
 
       // Enregistré AVANT tout comptage : si ce premier comptage fait franchir
       // le quota, ce tunnel doit déjà faire partie de ceux à couper.
@@ -1277,6 +1292,15 @@ export class ProxyServerService implements OnModuleDestroy {
         const next = Math.max(0, cur - 1);
         if (next === 0) this.activeThreads.delete(threadKey);
         else this.activeThreads.set(threadKey, next);
+      }
+      if (served && user) {
+        try {
+          this.requests.record({
+            username: user.username, host: served.host, method: served.method, port: boundPort,
+            durationMs: Date.now() - served.started, bytesIn: client.bytesWritten, bytesOut: client.bytesRead,
+            upstreamId: openUpstreamId, pool: served.pool, clientIp,
+          });
+        } catch { /* le journal ne doit jamais casser une connexion */ }
       }
       if (openUpstreamId) this.trackUpstreamClose(openUpstreamId, user?.username ?? '');
       if (accountKey) {

@@ -74,6 +74,13 @@ export class PanelMonitoringController {
     return { status: 'success', data: (await this.liveSnapshots.get()).active_accounts };
   }
 
+  /** Requêtes servies (vue ADMIN : inclut amont et catégorie). Les clients ont leur propre route, sans champ interne. */
+  @Roles('ADMIN', 'SUPPORT')
+  @Get('requests')
+  async requests() {
+    return { status: 'success', data: { events: this.engine.getRecentRequests(150) } };
+  }
+
   /** Connexions refusées d'UN compte (par identifiant) ou, sans paramètre, les plus récentes tous comptes confondus. */
   @Roles('ADMIN', 'SUPPORT')
   @ApiQuery({ name: 'username', required: false, type: String })

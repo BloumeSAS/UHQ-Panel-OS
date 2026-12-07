@@ -159,6 +159,14 @@ export class PanelMeController {
     };
   }
 
+  /** Dernières requêtes servies de MON compte : hôte, durée, octets. Aucune information sur l'amont. */
+  @ApiParam({ name: 'id', description: 'ID du sous-utilisateur proxy' })
+  @Get('proxies/:id/requests')
+  async requests(@CurrentUser() me: JwtUser, @Param('id') id: string) {
+    const proxy = await this.ownedProxy(me, id);
+    return { status: 'success', data: { events: this.engine.getAccountRequests(proxy.username, 50) } };
+  }
+
   @ApiParam({ name: 'id', description: 'ID du sous-utilisateur proxy' })
   @Get('proxies/:id/activity')
   async activity(
