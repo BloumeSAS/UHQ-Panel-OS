@@ -4,6 +4,7 @@ import { SettingsService } from '../../config/settings.service';
 import { PrismaService } from '../../database/prisma.service';
 import { MailService } from '../mail/mail.service';
 import { request } from 'undici';
+import { createHmac, randomUUID } from 'node:crypto';
 
 @Injectable()
 export class NotificationService {
@@ -22,6 +23,27 @@ export class NotificationService {
     // de milliers de proxies avec un fort taux de renouvellement (scraper).
     // Même correctif que `RateLimiterService`/`VpnDetectionService.apiCache`.
     setInterval(() => this.sweepProxyDeadCache(), 60 * 60_000).unref();
+  }
+
+  /**
+   * Webhook sortant générique (JSON signé HMAC-SHA256 dans `X-UHQ-Signature: sha256=<hex>`, `X-UHQ-Event`, `X-UHQ-Delivery`).
+   * Best-effort : timeout 5 s, aucune relance, jamais bloquant. Événements : quota.exceeded, system.alert.
+   * Ne contient jamais de secret ni de mot de passe.
+   */
+  async emitWebhook(event: string, data: Record<string, unknown>): Promise<void> {
+    const url = this.settings.get('outgoingWebhookUrl');
+    if (!url || !/^https?:\/\//i.test(url)) return;
+    const body = JSON.stringify({ event, createdAt: new Date().toISOString(), data });
+    const secret = this.settings.get('outgoingWebhookSecret');
+    const headers: Record<string, string> = { 'content-type': 'application/json', 'x-uhq-event': event, 'x-uhq-delivery': randomUUID() };
+    if (secret) headers['x-uhq-signature'] = 'sha256=' + createHmac('sha256', secret).update(body).digest('hex');
+    try {
+      const res = await request(url, { method: 'POST', headers, body, headersTimeout: 5000, bodyTimeout: 5000 });
+      await res.body.dump();
+      if (res.statusCode >= 400) this.logger.warn(`Outgoing webhook ${event} → HTTP ${res.statusCode}`);
+    } catch (err) {
+      this.logger.warn(`Outgoing webhook ${event} failed: ${(err as Error).message}`);
+    }
   }
 
   private sweepProxyDeadCache(): void {
@@ -393,6 +415,7 @@ export class NotificationService {
     link?: string;
   }): Promise<void> {
     this.logger.warn(`[alerte ${entry.id}] ${entry.title} — ${entry.message}`);
+    void this.emitWebhook('system.alert', { id: entry.id, severity: entry.severity, title: entry.title, message: entry.message });
     // La cloche est écrite en base : silencieusement ignorée si la base est justement la panne.
     await this.createInApp({
       type: entry.severity === 'critical' ? 'error' : entry.severity === 'warning' ? 'warning' : 'success',
@@ -476,6 +499,7 @@ export class NotificationService {
    * Alert when a proxy client account exceeds its allocated usage quota.
    */
   async notifyQuotaExceeded(username: string, usedGb: number, totalGb: number): Promise<void> {
+    void this.emitWebhook('quota.exceeded', { username, usedGb, totalGb });
     const title = '⚠️ Proxy Quota Exceeded';
     const desc = `The user proxy account **${username}** has exceeded its allowed traffic quota.`;
 

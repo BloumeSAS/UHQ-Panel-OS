@@ -380,4 +380,8 @@ export const featEn: Record<string, string> = {
   'conn.testKo': 'Failed:',
   'conn.recent': 'Latest requests (since last restart)',
   'conn.recentNone': 'No request recorded yet.',
+  'settings.outWebhook': 'Outgoing webhook (signed JSON)',
+  'settings.outWebhookHint': 'URL called with POST for quota.exceeded and system.alert events. Headers: X-UHQ-Event, X-UHQ-Delivery, X-UHQ-Signature (HMAC-SHA256 of the body).',
+  'settings.outWebhookSecret': 'Webhook signing secret',
+  'settings.outWebhookSecretHint': 'Used to verify X-UHQ-Signature = sha256=HMAC(secret, body). Empty = unsigned.',
 };

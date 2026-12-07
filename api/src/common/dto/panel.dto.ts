@@ -198,6 +198,8 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() slackWebhookUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) slackAlertsEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() bloumechatWebhookUrl?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) outgoingWebhookUrl?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) outgoingWebhookSecret?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) bloumechatAlertsEnabled?: boolean;
   // Backups
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) backupDatabaseEnabled?: boolean;
@@ -316,6 +318,8 @@ export const REVEALABLE_SECRETS = [
   'discordWebhookUrl',
   'slackWebhookUrl',
   'bloumechatWebhookUrl',
+  'outgoingWebhookUrl',
+  'outgoingWebhookSecret',
   'backupS3SecretKey',
   'vpnCheckApiKey',
   'updateWebhookToken',

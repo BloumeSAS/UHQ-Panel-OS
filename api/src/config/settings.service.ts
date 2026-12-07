@@ -167,6 +167,8 @@ export const SETTING_DEFS = {
   slackWebhookUrl: { def: '', env: undefined, secret: true },
   slackAlertsEnabled: { def: 'false', env: undefined, secret: false },
   bloumechatWebhookUrl: { def: '', env: undefined, secret: true },
+  outgoingWebhookUrl: { def: '', env: undefined, secret: true },
+  outgoingWebhookSecret: { def: '', env: undefined, secret: true },
   bloumechatAlertsEnabled: { def: 'false', env: undefined, secret: false },
   // ── Database Backups ────────────────────────────────────────────────────────
   backupDatabaseEnabled: { def: 'false', env: undefined, secret: false },

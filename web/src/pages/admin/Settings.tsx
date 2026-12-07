@@ -165,6 +165,8 @@ export default function Settings() {
     'discordWebhookUrl',
     'slackWebhookUrl',
     'bloumechatWebhookUrl',
+    'outgoingWebhookUrl',
+    'outgoingWebhookSecret',
     'backupS3SecretKey',
     'vpnCheckApiKey',
   ];
@@ -931,6 +933,12 @@ export default function Settings() {
                 <WebhookTestButton target="bloumechat" />
               </>
             )}
+            <F label={t('settings.outWebhook')} hint={t('settings.outWebhookHint')}>
+              <SecretField k="outgoingWebhookUrl" form={form} set={set} placeholder="https://exemple.fr/hooks/uhq" />
+            </F>
+            <F label={t('settings.outWebhookSecret')} hint={t('settings.outWebhookSecretHint')}>
+              <SecretField k="outgoingWebhookSecret" form={form} set={set} placeholder="" />
+            </F>
           </Groups>
         )}
 
