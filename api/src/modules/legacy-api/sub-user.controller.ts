@@ -28,6 +28,7 @@ import {
 } from './dto';
 import { normalizeDomain } from '../../common/utils/proxy-format';
 import { BYTES_PER_GB } from '../../common/utils/units';
+import { isCountryAllowed, parseUsernameOptions } from '../proxy-engine/username-options';
 
 /** Exemple de réponse pour un compte proxy (formatSubUser) — réutilisé dans les exemples Swagger ci-dessous. */
 const PROXY_EXAMPLE = {
@@ -292,6 +293,40 @@ export class SubUserController {
         port: this.settings.get('publicProxyPort'),
       },
     };
+  }
+
+  @ApiOperation({ summary: 'Génère un identifiant avec options facultatives (-country-, -session-, -ttl-). Sans option : l\'identifiant du compte, inchangé.' })
+  @ApiQuery({ name: 'id', required: true })
+  @ApiQuery({ name: 'country', required: false, description: 'Code pays à 2 lettres (doit respecter le filtre pays du compte)' })
+  @ApiQuery({ name: 'session', required: false, description: 'Identifiant de session (sticky)' })
+  @ApiQuery({ name: 'ttl', required: false, description: 'Durée de session en secondes (ne peut que raccourcir celle du compte)' })
+  @ApiOkResponse({ schema: { example: { status: 'success', data: { username: 'shop-country-fr-session-abc-ttl-600', host: 'proxy.uhq.panel', port: 990 } } } })
+  @Get('generate-username')
+  @Scopes('read:proxies')
+  async generateUsername(
+    @Query('id') id: string,
+    @Query('country') country?: string,
+    @Query('session') session?: string,
+    @Query('ttl') ttl?: string,
+  ) {
+    const user = await this.prisma.userProxy.findUnique({ where: { id } });
+    if (!user) throw new HttpException('Sub-user not found', HttpStatus.NOT_FOUND);
+    let username = user.username;
+    if (country) username += `-country-${country}`;
+    if (session) username += `-session-${session}`;
+    if (ttl) {
+      if (!session) throw new HttpException('ttl requires session', HttpStatus.BAD_REQUEST);
+      username += `-ttl-${ttl}`;
+    }
+    if (username !== user.username) {
+      const o = parseUsernameOptions(username);
+      if (!o) throw new HttpException('Invalid options', HttpStatus.BAD_REQUEST);
+      if (o.country && !isCountryAllowed(user.countryFilter, o.country)) {
+        throw new HttpException('Country not allowed for this account', HttpStatus.FORBIDDEN);
+      }
+    }
+    const { host, port } = await resolveConnectionEndpoint(this.prisma, this.settings, user);
+    return { status: 'success', data: { username, host, port } };
   }
 
   @ApiOperation({ summary: 'Statistiques d\'usage d\'un compte proxy (identifiant quelconque).' })
