@@ -153,6 +153,8 @@ export const SETTING_DEFS = {
   allowPrivateUpstreams: { def: 'false', env: 'ALLOW_PRIVATE_UPSTREAMS', secret: false },
   // Alertes e-mail/cloche aux propriétaires de comptes (quota 80/100 %, expiration).
   customerAlertsEnabled: { def: 'true', env: undefined, secret: false },
+  // Options facultatives dans l'identifiant proxy (`compte-country-fr-session-x-ttl-600`) — ne changent rien pour les identifiants classiques.
+  usernameOptionsEnabled: { def: 'true', env: undefined, secret: false },
   // Surveillance : alertes moteur/base/disque/sauvegardes + heartbeat externe (URL appelée chaque minute si tout va bien).
   healthAlertsEnabled: { def: 'true', env: undefined, secret: false },
   heartbeatUrl: { def: '', env: 'HEARTBEAT_URL', secret: false },

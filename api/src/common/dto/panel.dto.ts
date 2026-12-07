@@ -187,6 +187,8 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) healthAlertsEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) heartbeatUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) customerAlertsEnabled?: boolean;
+  // Options facultatives dans l'identifiant proxy (-country-, -session-, -ttl-)
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) usernameOptionsEnabled?: boolean;
   // Page d'état publique
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) statusPageEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) statusPageMessage?: string;

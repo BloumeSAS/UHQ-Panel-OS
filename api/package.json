@@ -14,6 +14,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:studio": "prisma studio",
+    "test": "node --experimental-strip-types --no-warnings --test \"test/*.test.ts\"",
     "lint": "eslint \"src/**/*.ts\" --fix"
   },
   "dependencies": {

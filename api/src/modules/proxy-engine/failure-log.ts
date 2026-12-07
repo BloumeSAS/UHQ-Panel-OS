@@ -15,6 +15,7 @@ export type FailureReason =
   | 'domain_blocked'
   | 'vpn'
   | 'thread_limit'
+  | 'country_not_allowed'
   | 'no_upstream'
   | 'upstream_error'
   | 'banned_ip';

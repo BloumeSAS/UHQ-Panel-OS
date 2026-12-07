@@ -185,6 +185,7 @@ export default function Settings() {
         'maintenanceModeEnabled',
         'statusPageEnabled',
         'customerAlertsEnabled',
+        'usernameOptionsEnabled',
         'healthAlertsEnabled',
         'discordAlertsEnabled',
         'slackAlertsEnabled',
@@ -614,6 +615,10 @@ export default function Settings() {
                 <Input value={form.connectionIdleTimeout ?? ''} onChange={(e) => set('connectionIdleTimeout', e.target.value)} placeholder="600" />
               </F>
             </Grid>
+
+            <Row>
+              <Toggle label={t('settings.usernameOptions')} hint={t('settings.usernameOptionsHint')} k="usernameOptionsEnabled" form={form} set={set} />
+            </Row>
 
             <ProxyOverridesSummary />
           </>

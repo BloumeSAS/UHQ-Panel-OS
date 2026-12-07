@@ -16,6 +16,7 @@ export type ErrorCode =
   | 'UHQ_IP_BANNED'
   | 'UHQ_DOMAIN_BLOCKED'
   | 'UHQ_VPN_BLOCKED'
+  | 'UHQ_COUNTRY_NOT_ALLOWED'
   | 'UHQ_THREAD_LIMIT'
   | 'UHQ_NO_UPSTREAM'
   | 'UHQ_UPSTREAM_FAILED'
@@ -129,6 +130,24 @@ export const ERROR_CATALOG: ErrorInfo[] = [
     customer: {
       fr: "Désactivez votre VPN ou connectez-vous depuis une connexion classique, puis réessayez.",
       en: 'Turn off your VPN or connect from a regular connection, then retry.',
+    },
+  },
+  {
+    code: 'UHQ_COUNTRY_NOT_ALLOWED',
+    status: 403,
+    title: { fr: 'Pays non autorisé pour ce compte', en: 'Country not allowed for this account' },
+    message: { fr: "Le pays demandé dans l'identifiant n'est pas autorisé pour ce compte.", en: 'The country requested in the username is not allowed for this account.' },
+    causes: {
+      fr: "L'identifiant contient `-country-XX` alors que le filtre pays du compte n'inclut pas ce pays. Les options de l'identifiant ne peuvent que restreindre le compte.",
+      en: 'The username contains `-country-XX` but the account country filter does not include that country. Username options can only narrow the account.',
+    },
+    action: {
+      fr: "Ajoutez le pays au filtre pays du compte, ou demandez au client d'utiliser un pays autorisé (ou aucun `-country-`).",
+      en: "Add the country to the account's country filter, or ask the customer to use an allowed country (or no `-country-`).",
+    },
+    customer: {
+      fr: "Ce pays n'est pas inclus dans votre offre. Utilisez un pays autorisé ou retirez `-country-XX` de votre identifiant.",
+      en: 'This country is not included in your plan. Use an allowed country or remove `-country-XX` from your username.',
     },
   },
   {

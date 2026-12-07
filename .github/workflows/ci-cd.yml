@@ -36,6 +36,10 @@ jobs:
         working-directory: api
         run: npm run build
 
+      - name: Test API
+        working-directory: api
+        run: npm test
+
       - name: Install Web dependencies
         working-directory: web
         run: npm install --legacy-peer-deps

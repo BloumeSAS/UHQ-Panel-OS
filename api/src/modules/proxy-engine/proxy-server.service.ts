@@ -14,6 +14,7 @@ import { RateLimiterService } from '../../common/rate-limiter.service';
 import { VpnService } from '../vpn/vpn.service';
 import { VpnDetectionService } from './vpn-detection.service';
 import { errorResponse } from './error-catalog';
+import { effectiveTtl, isCountryAllowed, parseUsernameOptions, type UsernameOptions } from './username-options';
 import {
   performHandshake,
   tcpConnect,
@@ -870,6 +871,20 @@ export class ProxyServerService implements OnModuleDestroy {
         sessionId = user.__usernameSessionId;
         username = user.username;
       }
+      // Options de l'identifiant (`-country-fr`, `-ttl-600`) : elles ne peuvent que RESTREINDRE ce qui est enregistré sur le compte.
+      let optionTtl: number | null = null;
+      if (user.__opts) {
+        username = user.username;
+        if (user.__opts.country) {
+          if (!isCountryAllowed(user.countryFilter, user.__opts.country)) {
+            this.failures.record(user.username, true, { ip: clientIp, reason: 'country_not_allowed', port: boundPort, hint: user.__opts.country });
+            this.rejectClient(client, errorResponse('UHQ_COUNTRY_NOT_ALLOWED', { country: user.__opts.country }));
+            return;
+          }
+          if (!requestedCountry) requestedCountry = user.__opts.country;
+        }
+        optionTtl = user.__opts.ttl ?? null;
+      }
 
       // --- Port dédié exclusif : si CE port est réservé à un AUTRE compte, rejeter ---
       const dedicatedOwner = this.portUserMap.get(boundPort);
@@ -915,7 +930,7 @@ export class ProxyServerService implements OnModuleDestroy {
         }
       }
 
-      const userTtlSec = user.stickySessionTtl ?? 1800;
+      const userTtlSec = effectiveTtl(user.stickySessionTtl ?? 1800, optionTtl);
       const sessionKey = sessionId ? `${username}:${sessionId}` : null;
 
       let stickyProxyId: string | null = null;
@@ -1688,11 +1703,22 @@ export class ProxyServerService implements OnModuleDestroy {
       //     compatible avec n'importe quel logiciel qui n'accepte que 4 champs.
       //     Uniquement si pas de ':' — le format colon reste prioritaire (rétrocompat).
       let usernameSessionId: string | null = null;
+      let usernameOpts: UsernameOptions | null = null;
       if (!rawUser.includes(':')) {
-        const suffixIdx = username.lastIndexOf('-session-');
-        if (suffixIdx !== -1) {
-          usernameSessionId = username.slice(suffixIdx + '-session-'.length);
-          username = username.slice(0, suffixIdx);
+        // Options facultatives (`-country-fr`, `-session-x`, `-ttl-600`) : jamais appliquées si un compte porte exactement ce nom
+        // (déjà en cache), et un identifiant invalide ou ambigu retombe sur l'analyse historique ci-dessous.
+        if (this.settings.getBool('usernameOptionsEnabled') && !this.userListCache.has(username)) {
+          usernameOpts = parseUsernameOptions(username);
+        }
+        if (usernameOpts) {
+          username = usernameOpts.base;
+          usernameSessionId = usernameOpts.session;
+        } else {
+          const suffixIdx = username.lastIndexOf('-session-');
+          if (suffixIdx !== -1) {
+            usernameSessionId = username.slice(suffixIdx + '-session-'.length);
+            username = username.slice(0, suffixIdx);
+          }
         }
       }
 
@@ -1751,7 +1777,12 @@ export class ProxyServerService implements OnModuleDestroy {
         fail.reason = this.eligibilityFailure(user, clientIp) ?? 'blocked';
         return null;
       }
-      return usernameSessionId ? { ...user, __usernameSessionId: usernameSessionId } : user;
+      if (!usernameSessionId && !usernameOpts) return user;
+      return {
+        ...user,
+        ...(usernameSessionId ? { __usernameSessionId: usernameSessionId } : {}),
+        ...(usernameOpts && (usernameOpts.country || usernameOpts.ttl) ? { __opts: { country: usernameOpts.country, ttl: usernameOpts.ttl } } : {}),
+      };
     } catch {
       return null;
     }

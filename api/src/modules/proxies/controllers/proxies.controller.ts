@@ -395,7 +395,7 @@ export class PanelSubUserController {
     const user = await this.prisma.userProxy.findUnique({ where: { id } });
     if (!user) throw new NotFoundException(t('errors.proxyNotFound'));
     const { host, port } = await resolveConnectionEndpoint(this.prisma, this.settings, user);
-    return { status: 'success', data: { host, port, username: user.username, password: user.password, label: user.name } };
+    return { status: 'success', data: { host, port, username: user.username, password: user.password, label: user.name, countryFilter: user.countryFilter ?? null, stickyTtl: user.stickySessionTtl ?? 1800 } };
   }
 
   @ApiParam({ name: 'id', description: 'ID du sous-utilisateur proxy' })

@@ -11,6 +11,10 @@ export interface ConnectionInfo {
   username: string;
   password: string;
   label?: string;
+  /** Filtre pays du compte (codes séparés par des virgules) : sert d'indication pour l'option « pays ». */
+  countryFilter?: string | null;
+  /** Durée de session du compte en secondes : plafond de l'option « durée ». */
+  stickyTtl?: number | null;
 }
 
 const randomSession = () => Math.random().toString(36).slice(2, 10);
@@ -24,13 +28,18 @@ const randomSession = () => Math.random().toString(36).slice(2, 10);
 export function ConnectionDialog({ info, onClose }: { info: ConnectionInfo | null; onClose: () => void }) {
   const t = useT();
   const [session, setSession] = useState('');
+  const [country, setCountry] = useState('');
+  const [ttl, setTtl] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
 
   const snippets = useMemo(() => {
     if (!info) return [];
     const H = String(info.host);
     const P = String(info.port);
-    const U = info.username + (session.trim() ? `-session-${session.trim()}` : '');
+    // Options facultatives : la syntaxe classique (sans options) reste celle par défaut.
+    const cc = /^[A-Za-z]{2}$/.test(country.trim()) ? country.trim().toLowerCase() : '';
+    const tt = /^\d{1,6}$/.test(ttl.trim()) && Number(ttl) > 0 ? ttl.trim() : '';
+    const U = info.username + (cc ? `-country-${cc}` : '') + (session.trim() ? `-session-${session.trim()}` : '') + (tt && session.trim() ? `-ttl-${tt}` : '');
     const W = info.password;
     const enc = encodeURIComponent;
     const url = `http://${enc(U)}:${enc(W)}@${H}:${P}`;
@@ -71,7 +80,7 @@ export function ConnectionDialog({ info, onClose }: { info: ConnectionInfo | nul
         code: `${t('conn.browserSteps')}\n\n${t('conn.browserType')} : HTTP\n${t('conn.browserHost')} : ${H}\n${t('conn.browserPort')} : ${P}\n${t('conn.browserUser')} : ${U}\n${t('conn.browserPass')} : ${W}`,
       },
     ];
-  }, [info, session, t]);
+  }, [info, session, country, ttl, t]);
 
   const copy = async (id: string, code: string) => {
     try {
@@ -119,6 +128,36 @@ export function ConnectionDialog({ info, onClose }: { info: ConnectionInfo | nul
               )}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground">{session ? t('conn.sessionOn') : t('conn.sessionOff')}</p>
+            <details className="mt-3">
+              <summary className="cursor-pointer text-xs font-medium">{t('conn.advanced')}</summary>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label className="text-xs">{t('conn.country')}</Label>
+                  <Input
+                    value={country}
+                    onChange={(e) => setCountry(e.target.value.replace(/[^A-Za-z]/g, '').slice(0, 2))}
+                    placeholder="FR"
+                    className="mt-1 max-w-[6rem] uppercase"
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {info?.countryFilter ? t('conn.countryLimited').replace('{list}', info.countryFilter) : t('conn.countryHint')}
+                  </p>
+                </div>
+                <div>
+                  <Label className="text-xs">{t('conn.ttl')}</Label>
+                  <Input
+                    value={ttl}
+                    onChange={(e) => setTtl(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))}
+                    placeholder={info?.stickyTtl ? String(info.stickyTtl) : '600'}
+                    disabled={!session.trim()}
+                    className="mt-1 max-w-[8rem]"
+                  />
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {t('conn.ttlHint').replace('{max}', String(info?.stickyTtl ?? 1800))}
+                  </p>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div className="space-y-3">
