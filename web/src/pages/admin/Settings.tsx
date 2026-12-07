@@ -15,6 +15,7 @@ import { hexToHslTriplet, hslTripletToHex, THEME_VARS, type ThemeColors, type Th
 import { Button, Input, Label, Switch } from '@/components/ui';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { CategoryFallbacks } from '@/components/CategoryFallbacks';
+import { RetryRules } from '@/components/RetryRules';
 import { BackupVerifyDialog } from '@/components/BackupVerifyDialog';
 import { cn } from '@/lib/utils';
 import { UPDATE_PRESETS } from '@/lib/updatePresets';
@@ -702,6 +703,8 @@ export default function Settings() {
             <Separator label={t('settings.integrations')} />
 
             <CategoryFallbacks />
+
+            <RetryRules />
 
             <F label={t('settings.scraperProxy')} hint={t('settings.scraperProxyHint')}>
               <SecretField k="scraperProxy" form={form} set={set} placeholder="http://user:pass@ip:port  ou  socks5://ip:port" />
