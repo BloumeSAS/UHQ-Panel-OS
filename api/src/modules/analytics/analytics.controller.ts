@@ -84,6 +84,11 @@ export class AnalyticsController {
     return { status: 'success', data: await this.analytics.categories(clampDays(days), safeTz(tz)) };
   }
 
+  @Get('targets')
+  async targets(@Query('days') days?: string) {
+    return { status: 'success', data: await this.analytics.targets(clampDays(days)) };
+  }
+
   @Get('pool')
   async pool() {
     return { status: 'success', data: await this.analytics.pool() };

@@ -671,6 +671,31 @@ export class AnalyticsService {
   }
 
   // ===================================================================== security
+  /**
+   * Taux de réussite par site cible et par catégorie : requêtes (ProxyUsage) contre blocages détectés (ProxyUsageError).
+   * Les blocages ne sont détectés qu'en HTTP clair (le HTTPS est un tunnel opaque) : c'est un MINIMUM de blocages, donc un taux MAXIMUM.
+   */
+  async targets(days: number) {
+    const since = dayStart(days);
+    const rows = await this.q(Prisma.sql`
+      WITH req AS (
+        SELECT u.hostname, COALESCE(p.pool, '') AS pool, SUM(u.requests) AS requests
+        FROM "ProxyUsage" u JOIN "UserProxy" p ON p.id = u."userProxyId"
+        WHERE u.date >= ${since} GROUP BY 1, 2 HAVING SUM(u.requests) >= 20
+      ), err AS (
+        SELECT e.hostname, COALESCE(p.pool, '') AS pool, SUM(e.count) AS blocked
+        FROM "ProxyUsageError" e JOIN "UserProxy" p ON p.id = e."userProxyId"
+        WHERE e.date >= ${since} GROUP BY 1, 2
+      )
+      SELECT req.hostname, req.pool, req.requests, COALESCE(err.blocked, 0) AS blocked
+      FROM req LEFT JOIN err ON err.hostname = req.hostname AND err.pool = req.pool
+      ORDER BY req.requests DESC LIMIT 100`);
+    return rows.map((r: any) => {
+      const requests = Number(r.requests), blocked = Math.min(Number(r.blocked), requests);
+      return { hostname: r.hostname, pool: r.pool || null, requests, blocked, successPct: Math.round((1 - blocked / requests) * 10000) / 100 };
+    });
+  }
+
   async security(days: number, isAdmin = true) {
     const since = dayStart(days);
     const sinceTs = new Date(Date.now() - days * 86400_000);
