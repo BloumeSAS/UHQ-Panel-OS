@@ -39,6 +39,7 @@ import { AddonsModule } from './modules/addons/addons.module';
 import { AuditModule } from './modules/audit/audit.module';
 import { InvitationsModule } from './modules/invitations/invitations.module';
 import { ProxyPoolsModule } from './modules/proxy-pools/proxy-pools.module';
+import { RetryRulesModule } from './modules/retry-rules/retry-rules.module';
 import { BannedIpsModule } from './modules/banned-ips/banned-ips.module';
 import { AnalyticsModule } from './modules/analytics/analytics.module';
 import { SystemModule } from './modules/system/system.module';
@@ -91,6 +92,7 @@ export function resolveWebDist(): string {
     AboutModule,
     V1ApiModule,
     ProxyPoolsModule,
+    RetryRulesModule,
     BannedIpsModule,
     AnalyticsModule,
     SystemModule,

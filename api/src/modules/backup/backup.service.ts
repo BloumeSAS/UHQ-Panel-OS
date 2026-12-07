@@ -439,8 +439,31 @@ export class BackupService implements OnModuleInit {
       await this.writeChunk(stream, ',"scraperSource":');
       await this.writeTableArrayFull(stream, await this.prisma.scraperSource.findMany());
 
+      await this.writeChunk(stream, ',"retryRule":');
+      await this.writeTableArrayFull(stream, await this.prisma.retryRule.findMany());
+
+      // Configuration : catégories (fallback, multiplicateur, ports dédiés, anti-VPN…), IP bannies / autorisées, profils de comptes,
+      // invitations en attente et clés API (empreinte seulement : la clé en clair n'est jamais stockée). Petites tables, sans pagination.
+      await this.writeChunk(stream, ',"proxyPool":');
+      await this.writeTableArrayFull(stream, await this.prisma.proxyPool.findMany());
+
+      await this.writeChunk(stream, ',"bannedIp":');
+      await this.writeTableArrayFull(stream, await this.prisma.bannedIp.findMany());
+
+      await this.writeChunk(stream, ',"whitelistedIp":');
+      await this.writeTableArrayFull(stream, await this.prisma.whitelistedIp.findMany());
+
+      await this.writeChunk(stream, ',"subUserTemplate":');
+      await this.writeTableArrayFull(stream, await this.prisma.subUserTemplate.findMany());
+
+      await this.writeChunk(stream, ',"invitation":');
+      await this.writeTableArrayFull(stream, await this.prisma.invitation.findMany());
+
       await this.writeChunk(stream, ',"panelUser":');
       await this.writeTableArrayFull(stream, await this.prisma.panelUser.findMany());
+
+      await this.writeChunk(stream, ',"apiKey":');
+      await this.writeTableArrayFull(stream, await this.prisma.apiKey.findMany());
 
       // Grosses tables : paginées par curseur, jamais chargées en une fois.
       await this.writeChunk(stream, ',"userProxy":');
@@ -628,7 +651,8 @@ export class BackupService implements OnModuleInit {
 
     const MODELS: Record<string, string> = {
       appMeta: 'AppMeta', setting: 'Setting', scraperSource: 'ScraperSource', panelUser: 'PanelUser', userProxy: 'UserProxy',
-      passwordResetToken: 'PasswordResetToken', proxyUsage: 'ProxyUsage', backendProxy: 'BackendProxy', targetBlock: 'TargetBlock', addon: 'Addon',
+      passwordResetToken: 'PasswordResetToken', retryRule: 'RetryRule', proxyPool: 'ProxyPool', bannedIp: 'BannedIp',
+      whitelistedIp: 'WhitelistedIp', subUserTemplate: 'SubUserTemplate', invitation: 'Invitation', apiKey: 'ApiKey', proxyUsage: 'ProxyUsage', backendProxy: 'BackendProxy', targetBlock: 'TargetBlock', addon: 'Addon',
     };
     const dmmf = Prisma.dmmf.datamodel.models;
     const tables: Record<string, number> = {};
@@ -680,6 +704,10 @@ export class BackupService implements OnModuleInit {
     if (users && Array.isArray(data.userProxy)) {
       const orphans = data.userProxy.filter((u: any) => u.ownerId && !users.has(String(u.ownerId))).length;
       if (orphans) bad('error', `${orphans} compte(s) proxy référencent un propriétaire absent de la sauvegarde.`);
+    }
+    if (users && Array.isArray(data.apiKey)) {
+      const orphans = data.apiKey.filter((k: any) => !users.has(String(k.userId))).length;
+      if (orphans) bad('error', `${orphans} clé(s) API référencent un utilisateur absent de la sauvegarde.`);
     }
     const accounts = ids.userProxy;
     if (accounts && Array.isArray(data.proxyUsage)) {
@@ -747,9 +775,21 @@ export class BackupService implements OnModuleInit {
         if (has('userProxy')) await tx.userProxy.deleteMany();
         if (has('panelUser')) await tx.panelUser.deleteMany();
         if (has('scraperSource')) await tx.scraperSource.deleteMany();
+        if (has('retryRule')) await tx.retryRule.deleteMany();
+        if (has('proxyPool')) await tx.proxyPool.deleteMany();
+        if (has('bannedIp')) await tx.bannedIp.deleteMany();
+        if (has('whitelistedIp')) await tx.whitelistedIp.deleteMany();
+        if (has('subUserTemplate')) await tx.subUserTemplate.deleteMany();
+        if (has('invitation')) await tx.invitation.deleteMany();
+        if (has('apiKey')) await tx.apiKey.deleteMany();
         // Les marqueurs internes (`__migration.*`) ne font pas partie des réglages
         // utilisateur : les effacer rejouerait la conversion des Go sur le trafic en cours.
-        if (has('setting')) await tx.setting.deleteMany({ where: { NOT: { key: { startsWith: '__' } } } });
+        // NE PAS filtrer avec `startsWith: '__'` : Prisma n'échappe pas `_` dans le LIKE (« __% » correspond à TOUTES les clés), le vidage
+        // ne supprimait rien et la restauration échouait sur la clé unique dès que des réglages existaient. On liste les marqueurs à garder.
+        if (has('setting')) {
+          const keep = (await tx.setting.findMany({ select: { key: true } })).map((r) => r.key).filter((k) => k.startsWith('__'));
+          await tx.setting.deleteMany({ where: { key: { notIn: keep } } });
+        }
         if (has('appMeta')) await tx.appMeta.deleteMany();
         if (has('addon')) await tx.addon.deleteMany();
 
@@ -783,10 +823,65 @@ export class BackupService implements OnModuleInit {
           });
         }
 
+        if (data.proxyPool && data.proxyPool.length > 0) {
+          await tx.proxyPool.createMany({
+            data: data.proxyPool.map((x: any) => ({ ...x, createdAt: parseDateRequired(x.createdAt) })),
+          });
+        }
+
+        if (data.bannedIp && data.bannedIp.length > 0) {
+          await tx.bannedIp.createMany({
+            data: data.bannedIp.map((x: any) => ({ ...x, expiresAt: parseDate(x.expiresAt), createdAt: parseDateRequired(x.createdAt) })),
+          });
+        }
+
+        if (data.whitelistedIp && data.whitelistedIp.length > 0) {
+          await tx.whitelistedIp.createMany({
+            data: data.whitelistedIp.map((x: any) => ({ ...x, createdAt: parseDateRequired(x.createdAt) })),
+          });
+        }
+
+        if (data.subUserTemplate && data.subUserTemplate.length > 0) {
+          await tx.subUserTemplate.createMany({
+            data: data.subUserTemplate.map((x: any) => ({ ...x, createdAt: parseDateRequired(x.createdAt) })),
+          });
+        }
+
+        if (data.invitation && data.invitation.length > 0) {
+          await tx.invitation.createMany({
+            data: data.invitation.map((x: any) => ({
+              ...x,
+              expiresAt: parseDateRequired(x.expiresAt),
+              usedAt: parseDate(x.usedAt),
+              createdAt: parseDateRequired(x.createdAt),
+            })),
+          });
+        }
+
+        if (data.retryRule && data.retryRule.length > 0) {
+          await tx.retryRule.createMany({
+            data: data.retryRule.map((x: any) => ({
+              ...x,
+              createdAt: parseDateRequired(x.createdAt),
+            })),
+          });
+        }
+
         if (data.panelUser && data.panelUser.length > 0) {
           await tx.panelUser.createMany({
             data: data.panelUser.map((x: any) => ({
               ...x,
+              createdAt: parseDateRequired(x.createdAt),
+            })),
+          });
+        }
+
+        if (data.apiKey && data.apiKey.length > 0) {
+          await tx.apiKey.createMany({
+            data: data.apiKey.map((x: any) => ({
+              ...x,
+              expiresAt: parseDate(x.expiresAt),
+              lastUsed: parseDate(x.lastUsed),
               createdAt: parseDateRequired(x.createdAt),
             })),
           });
@@ -877,6 +972,8 @@ export class BackupService implements OnModuleInit {
 
     // Reload settings cache to reflect the restored settings
     await this.settings.reload();
+    // Catégories, ports dédiés, règles de retry : le moteur les relit tout de suite (sinon au prochain passage de synchronisation).
+    this.engine.invalidatePortCache();
     this.reschedule();
     this.logger.log('Database restore transaction finished successfully.');
 

@@ -15,6 +15,7 @@ import { VpnService } from '../vpn/vpn.service';
 import { VpnDetectionService } from './vpn-detection.service';
 import { errorResponse } from './error-catalog';
 import { effectiveTtl, isCountryAllowed, parseUsernameOptions, type UsernameOptions } from './username-options';
+import { pickRule, rulesFor, type RetryRuleCfg } from './retry-rules';
 import {
   performHandshake,
   tcpConnect,
@@ -105,6 +106,10 @@ export class ProxyServerService implements OnModuleDestroy {
   private readonly poolProxyFormatMap = new Map<string, string>();
   /** nom de pool → fallback propre (URL) et interrupteur (false = aucun fallback pour cette catégorie). */
   private readonly poolFallbackCfg = new Map<string, { url: string | null; enabled: boolean }>();
+  /** Règles de retry actives (rechargées avec la configuration des ports, cf. `syncListeners`). Aucune règle = comportement inchangé. */
+  private retryRules: RetryRuleCfg[] = [];
+  /** Amonts écartés temporairement par une règle de retry (id → fin du bannissement, ms). En mémoire : perdu au redémarrage. */
+  private readonly tempBans = new Map<string, number>();
   /** port → username : ce port est exclusif à CE compte (407 pour tout autre). */
   private readonly portUserMap = new Map<number, string>();
   /** Plage publiée par Docker (PROXY_PORT_RANGE="min-max", défaut 9000-9250) — avertissement non-bloquant ici (le blocage dur est fait à l'écriture, cf. `assertPortAvailable`). */
@@ -334,7 +339,7 @@ export class ProxyServerService implements OnModuleDestroy {
     if (this.syncing) return;
     this.syncing = true;
     try {
-      const [pools, users, alwaysOnlinePools, fallbackFormatPools, antiVpnPools, multiplierPools] = await Promise.all([
+      const [pools, users, alwaysOnlinePools, fallbackFormatPools, antiVpnPools, multiplierPools, retryRows] = await Promise.all([
         this.prisma.proxyPool.findMany({ where: { port: { not: null } } }),
         this.prisma.userProxy.findMany({ where: { port: { not: null } } }),
         this.prisma.proxyPool.findMany({ where: { alwaysOnline: true }, select: { name: true } }),
@@ -350,7 +355,12 @@ export class ProxyServerService implements OnModuleDestroy {
           where: { trafficMultiplier: { not: 1 } },
           select: { name: true, trafficMultiplier: true },
         }),
+        this.prisma.retryRule.findMany({ where: { enabled: true }, orderBy: { createdAt: 'asc' } }),
       ]);
+      this.retryRules = retryRows.map((r) => ({
+        id: r.id, pool: r.pool, username: r.username, statuses: r.statuses, retries: r.retries,
+        banMinutes: r.banMinutes, switchCountry: r.switchCountry, enabled: r.enabled,
+      }));
       this.portPoolMap.clear();
       this.poolPortMap.clear();
       for (const p of pools) if (p.port) {
@@ -1142,7 +1152,7 @@ export class ProxyServerService implements OnModuleDestroy {
       }
       set.add(client);
 
-      const winnerCounted = upstreamCounted.get(winner.socket) ?? { read: 0, written: 0 };
+      let winnerCounted = upstreamCounted.get(winner.socket) ?? { read: 0, written: 0 };
       const throttle = this.getThrottle(acct, this.userListCache.get(acct)?.bandwidthLimit ?? user.bandwidthLimit);
 
       if (method === 'CONNECT') {
@@ -1170,22 +1180,74 @@ export class ProxyServerService implements OnModuleDestroy {
         );
         if (!tls.rejected && tls.abandoned() && winnerCounted.read > 0) this.onTlsRejected(tunnelUpstream);
       } else {
-        // Reconstruct & forward the buffered HTTP request, then pipe
-        await this.relayHttpRequest(
-          client,
-          winner.socket,
-          winner.upstream,
-          method,
-          path,
-          protocol,
-          headers,
-          acct,
-          hostKey,
-          winnerCounted,
-          throttle,
-          effectivePool,
-          { ip: clientIp, port: boundPort },
-        );
+        // Reconstruct & forward the buffered HTTP request, then pipe.
+        // Règles de retry (facultatives) : si l'amont répond avec un statut listé, on réessaie avec un AUTRE proxy
+        // (jusqu'à N fois). Boucle bornée (rule.retries ≤ 5) ; sans règle, un seul passage = comportement d'avant.
+        const myRules = rulesFor(this.retryRules, user.username, effectivePool);
+        const usedIds = new Set<string>([winner.upstream.id]);
+        // Liste privée : les variantes d'un même amont (http / socks5 / socks4) comptent pour UN seul — on compare ip:port.
+        const endpoint = (p: { ip: string; port: number }) => `${p.ip}:${p.port}`;
+        const usedEndpoints = new Set<string>([endpoint(winner.upstream)]);
+        let attempt = 0;
+        for (;;) {
+          const canSwitch = customUpstreams ? customUpstreams.some((p) => !usedEndpoints.has(endpoint(p))) : true;
+          const outcome = await this.relayHttpRequest(
+            client,
+            winner.socket,
+            winner.upstream,
+            method,
+            path,
+            protocol,
+            headers,
+            acct,
+            hostKey,
+            winnerCounted,
+            throttle,
+            effectivePool,
+            { ip: clientIp, port: boundPort },
+            myRules.length > 0 ? { rules: myRules, username: user.username, pool: effectivePool, attempt, canSwitch } : null,
+          );
+          if (!outcome) break;
+          attempt++;
+          const { rule, status } = outcome;
+          this.logger.log(`Retry ${attempt}/${rule.retries} pour ${user.username} : ${winner.upstream.ip}:${winner.upstream.port} → HTTP ${status}`);
+          usedIds.add(winner.upstream.id);
+          usedEndpoints.add(endpoint(winner.upstream));
+          if (rule.banMinutes > 0) this.tempBans.set(winner.upstream.id, Date.now() + rule.banMinutes * 60_000);
+          try { winner.socket.destroy(); } catch { /* */ }
+          if (openUpstreamId) this.trackUpstreamClose(openUpstreamId, user.username);
+          openUpstreamId = null;
+          // Le pays de la règle ne sort jamais du plafond du compte.
+          const retryCountry = rule.switchCountry && isCountryAllowed(user.countryFilter, rule.switchCountry) ? rule.switchCountry : requestedCountry;
+          let next: { upstream: UpstreamProxy; socket: Socket } | null = null;
+          if (customUpstreams) {
+            const rest = this.orderCustomVariants(customUpstreams).filter((p) => !usedEndpoints.has(endpoint(p))).slice(0, 12);
+            next = rest.length ? await this.trySequential(rest, method, path, headers, watchUpstream) : null;
+          } else {
+            const nextCandidate = async (): Promise<UpstreamProxy | null> => {
+              for (let i = 0; i < 3; i++) {
+                const p = await this.getUpstreamProxy(retryCountry, [...usedIds], effectivePool);
+                if (!p) return null;
+                if (usedIds.has(p.id)) continue;
+                usedIds.add(p.id);
+                return this.applyCountrySelector(p as UpstreamProxy, retryCountry);
+              }
+              return null;
+            };
+            next = await this.raceAdaptive(nextCandidate, method, path, headers, this.racingTimeoutMs * 2, watchUpstream);
+          }
+          if (!next) {
+            this.failures.record(user.username, true, { ip: clientIp, reason: 'no_upstream', port: boundPort, hint: `retry HTTP ${status}` });
+            if (!client.destroyed) this.rejectClient(client, errorResponse('UHQ_NO_UPSTREAM'));
+            break;
+          }
+          winner = next;
+          usedIds.add(next.upstream.id);
+          usedEndpoints.add(endpoint(next.upstream));
+          winnerCounted = upstreamCounted.get(next.socket) ?? { read: 0, written: 0 };
+          this.trackUpstreamOpen(next.upstream, user.username);
+          openUpstreamId = next.upstream.id;
+        }
       }
       // Tunnel "muet" : le client a envoyé des données mais l'upstream n'a
       // RIEN renvoyé (proxy gratuit cassé qui accepte le CONNECT puis se tait,
@@ -1960,6 +2022,12 @@ export class ProxyServerService implements OnModuleDestroy {
     excludeIds: string[],
     poolName?: string | null,
   ): Promise<UpstreamProxy | null> {
+    // Amonts écartés par une règle de retry (bannissement temporaire).
+    if (this.tempBans.size > 0) {
+      const now = Date.now();
+      for (const [id, until] of this.tempBans) if (until <= now) this.tempBans.delete(id);
+      if (this.tempBans.size > 0) excludeIds = [...excludeIds, ...this.tempBans.keys()];
+    }
     if (this.proxyPoolCache.length > 0) {
       let pool = this.proxyPoolCache;
       if (poolName) pool = pool.filter((p) => p.pool === poolName);
@@ -2125,7 +2193,8 @@ export class ProxyServerService implements OnModuleDestroy {
     throttle: PipeThrottle | undefined,
     pool: string | null,
     ctx: { ip: string; port: number },
-  ): Promise<void> {
+    retry: { rules: RetryRuleCfg[]; username: string; pool: string | null; attempt: number; canSwitch: boolean } | null = null,
+  ): Promise<{ rule: RetryRuleCfg; status: number } | null> {
     const proto = (upstream.protocol || 'http').toLowerCase();
     let finalPath = path;
     if (!path.startsWith('http') && proto === 'http') {
@@ -2185,16 +2254,26 @@ export class ProxyServerService implements OnModuleDestroy {
       } catch {
         this.failures.record(username, true, { ip: ctx.ip, reason: 'upstream_error', port: ctx.port, hint: 'no response' });
         if (!client.destroyed) client.write(errorResponse('UHQ_UPSTREAM_FAILED'));
-        return;
+        return null;
       }
       const text = head.toString('latin1');
       const status = Number(/^HTTP\/\d(?:\.\d)? (\d{3})/.exec(text)?.[1] ?? 0);
+      // Règle de retry : la réponse n'est PAS envoyée au client (déjà lue, comptée côté amont), l'appelant change de proxy.
+      // Au-delà de `rule.retries`, la dernière réponse est relayée telle quelle.
+      if (retry && retry.canSwitch && !client.destroyed) {
+        const rule = pickRule(retry.rules, retry.username, retry.pool, status);
+        if (rule && retry.attempt < rule.retries) {
+          counted.read += head.length;
+          this.meter(username, hostKey, 0, head.length, false, pool);
+          return { rule, status };
+        }
+      }
       const proxyish = /^(via|x-squid-error|proxy-agent|x-cache-lookup):|^server:\s*(squid|tinyproxy|3proxy|privoxy|haproxy|mitmproxy)/im.test(text);
       if (status === 407 || ([502, 503, 504].includes(status) && proxyish)) {
         this.logger.warn(`Erreur amont ${upstream.ip}:${upstream.port} → HTTP ${status} (masquée au client)`);
         this.failures.record(username, true, { ip: ctx.ip, reason: 'upstream_error', port: ctx.port, hint: `HTTP ${status}` });
         if (!client.destroyed) client.write(errorResponse('UHQ_UPSTREAM_FAILED'));
-        return;
+        return null;
       }
       counted.read += head.length;
       this.meter(username, hostKey, 0, head.length, false, pool);
@@ -2223,6 +2302,7 @@ export class ProxyServerService implements OnModuleDestroy {
       throttle,
       this.idleTimeoutMs,
     );
+    return null;
   }
 
   /**

@@ -531,3 +531,26 @@ model Addon {
   // true = une nouvelle version a été détectée lors du dernier refresh
   hasUpdate     Boolean   @default(false)
 }
+
+// Règle de retry (HTTP en clair, requêtes SANS corps) : si la réponse d'un proxy amont a l'un des statuts listés, le moteur réessaie
+// avec un AUTRE proxy (jusqu'à `retries` fois). Portée : une catégorie (`pool`) OU un compte (`username`), jamais les deux ; le compte
+// l'emporte sur la catégorie. Aucune règle = comportement inchangé. Invisible pour le client sauf le résultat final.
+model RetryRule {
+  id            String   @id @default(uuid())
+  name          String   @default("")
+  pool          String?
+  username      String?
+  // Statuts HTTP déclencheurs, normalisés : « 403,429,5xx » (5xx = 500 à 599).
+  statuses      String
+  // Nombre maximal de nouvelles tentatives (1 à 5).
+  retries       Int      @default(2)
+  // Écarte le proxy fautif pour TOUS les comptes pendant N minutes (0 = non ; 1440 max). En mémoire : perdu au redémarrage.
+  banMinutes    Int      @default(0)
+  // Pays demandé pour les nouvelles tentatives (code ISO), seulement s'il reste dans le filtre pays du compte.
+  switchCountry String?
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+
+  @@index([pool])
+  @@index([username])
+}
