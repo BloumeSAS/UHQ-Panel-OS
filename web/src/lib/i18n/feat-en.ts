@@ -375,4 +375,9 @@ export const featEn: Record<string, string> = {
   'audit.actions.retry-rule.create': 'Retry rule created',
   'audit.actions.retry-rule.update': 'Retry rule updated',
   'audit.actions.retry-rule.delete': 'Retry rule deleted',
+  'conn.test': 'Test my connection',
+  'conn.testOk': 'Connection OK — exit IP:',
+  'conn.testKo': 'Failed:',
+  'conn.recent': 'Latest requests (since last restart)',
+  'conn.recentNone': 'No request recorded yet.',
 };

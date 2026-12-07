@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { api, apiError } from '@/lib/api';
 import { Check, Copy, Dices } from 'lucide-react';
 import { useT } from '@/lib/i18n';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -11,6 +13,8 @@ export interface ConnectionInfo {
   username: string;
   password: string;
   label?: string;
+  /** ID du compte (espace client) : active « Tester ma connexion » et les dernières requêtes. */
+  proxyId?: string;
   /** Filtre pays du compte (codes séparés par des virgules) : sert d'indication pour l'option « pays ». */
   countryFilter?: string | null;
   /** Durée de session du compte en secondes : plafond de l'option « durée ». */
@@ -175,9 +179,54 @@ export function ConnectionDialog({ info, onClose }: { info: ConnectionInfo | nul
             ))}
           </div>
 
+          {info?.proxyId && <MyTest id={info.proxyId} />}
+
           <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">{t('conn.note')}</p>
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+interface TestResult { ok: boolean; latencyMs: number | null; ip: string | null; country: string | null; reason: string | null }
+interface Req { ts: number; host: string; method: string; durationMs: number; bytesIn: number; bytesOut: number }
+
+/** Test de connexion + dernières requêtes du compte : uniquement des données destinées au client (jamais d'amont). */
+function MyTest({ id }: { id: string }) {
+  const t = useT();
+  const [res, setRes] = useState<TestResult | null>(null);
+  const test = useMutation({
+    mutationFn: async () => (await api.post(`/me/proxies/${id}/test`)).data.data as TestResult,
+    onSuccess: setRes,
+    onError: (e) => setRes({ ok: false, latencyMs: null, ip: null, country: null, reason: apiError(e) }),
+  });
+  const { data: reqs = [], refetch } = useQuery({
+    queryKey: ['me-requests', id],
+    queryFn: async () => ((await api.get(`/me/proxies/${id}/requests`)).data.data.events ?? []) as Req[],
+  });
+  return (
+    <div className="space-y-2 rounded-lg border p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <Button type="button" size="sm" disabled={test.isPending} onClick={() => { setRes(null); test.mutate(); void refetch(); }}>
+          {t('conn.test')}
+        </Button>
+        {res && (res.ok
+          ? <span className="text-emerald-600">{t('conn.testOk')} {res.ip}{res.country ? ` (${res.country})` : ''} · {res.latencyMs} ms</span>
+          : <span className="text-destructive">{t('conn.testKo')} {res.reason}</span>)}
+      </div>
+      <p className="text-xs font-medium">{t('conn.recent')}</p>
+      {reqs.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t('conn.recentNone')}</p>
+      ) : (
+        <ul className="max-h-40 space-y-1 overflow-y-auto font-mono text-xs">
+          {reqs.slice(0, 20).map((r, i) => (
+            <li key={i} className="flex justify-between gap-2">
+              <span className="truncate">{new Date(r.ts).toLocaleTimeString()} {r.method} {r.host}</span>
+              <span className="shrink-0 text-muted-foreground">{r.durationMs} ms · {Math.round((r.bytesIn + r.bytesOut) / 1024)} Ko</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

@@ -272,7 +272,7 @@ export default function MyProxies() {
       {generatorFor && <GeneratorDialog proxy={generatorFor} onClose={() => setGeneratorFor(null)} />}
       <FailuresDialog target={failFor ? { mode: 'me', id: failFor.id, username: failFor.username, label: failFor.label } : null} onClose={() => setFailFor(null)} />
       <ConnectionDialog
-        info={connFor ? { host: connFor.effective_host, port: connFor.effective_port, username: connFor.username, password: connFor.password, label: connFor.label, countryFilter: connFor.country_filter, stickyTtl: (connFor as any).sticky_session_ttl ?? null } : null}
+        info={connFor ? { proxyId: connFor.id, host: connFor.effective_host, port: connFor.effective_port, username: connFor.username, password: connFor.password, label: connFor.label, countryFilter: connFor.country_filter, stickyTtl: (connFor as any).sticky_session_ttl ?? null } : null}
         onClose={() => setConnFor(null)}
       />
     </div>
