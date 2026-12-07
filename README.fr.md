@@ -45,6 +45,20 @@ Le projet est développé et maintenu par [Bloume SAS](https://bloume.fr), spons
 | **Prise en main** | Assistant d'installation, jeton d'installation, visite guidée, données de démo, page de statut publique |
 | **Langues** | Français et anglais, pour le panel et l'API |
 
+## Comparaison
+
+UHQ Panel OS sert à **exploiter et revendre** un service de proxies. D'autres outils résolvent des problèmes voisins : le bon choix dépend de votre besoin. Ce tableau repose sur la documentation publique de chaque projet ; les corrections sont les bienvenues.
+
+| | **UHQ Panel OS** | luminati-proxy (Bright Data Proxy Manager) | 3proxy | Squid |
+|---|---|---|---|---|
+| Usage principal | Exploiter et revendre votre propre service de proxies | Gérer et faire tourner l'accès au réseau Bright Data | Petit serveur proxy rapide | Proxy de cache et de filtrage |
+| Interface web | Panel d'administration complet + espace client | Interface locale du gestionnaire | Fichier de configuration | Aucune d'origine |
+| Comptes clients, quotas, expiration | Oui | Un seul opérateur | Limites simples dans la configuration | Listes d'accès |
+| Boutique, paiements, factures | Oui (add-ons) | Non | Non | Non |
+| Vos propres sources d'IP (serveurs, VPN, listes) | Oui (pool, VPN, add-on Nodes) | Le réseau du fournisseur | Vos interfaces | Vos interfaces |
+| Rotation et sessions collantes | Oui (suffixe `-session-`, remplacement automatique des amonts défaillants) | Oui, avec des règles détaillées | Manuel | Limité |
+| Auto-hébergé, open source | Oui (MIT) | Oui | Oui | Oui |
+
 ## Addons officiels (gratuits)
 
 | Addon | Rôle | Vidéo |
@@ -72,6 +86,14 @@ Tous les addons officiels sont inclus dans l'image et s'activent en un clic depu
 | Idéal (aucune interruption ni lag) | 4 cœurs | 12 Go | 80 Go |
 
 ## Démarrage rapide
+
+### Essayer en une commande
+
+```bash
+docker compose -f docker-compose.demo.yml up -d   # panel sur http://localhost:8000
+```
+
+La démo utilise des volumes jetables : `docker compose -f docker-compose.demo.yml down -v` supprime tout. Après l'assistant d'installation, créez des comptes fictifs depuis le bouton **Charger des données de démonstration** de la checklist « Premiers pas » du tableau de bord.
 
 ### Docker Compose (recommandé)
 
@@ -111,7 +133,7 @@ Cloudflare ne proxifie pas le TCP brut : placez le panel sur un enregistrement e
 
 ## Développement
 
-Prérequis : Node.js 20+, PostgreSQL.
+Prérequis : Node.js 22+, PostgreSQL 16.
 
 ```bash
 cd api && npm install && npm run start:dev   # API :8000 + proxy :990

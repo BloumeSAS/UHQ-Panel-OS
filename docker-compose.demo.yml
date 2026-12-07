@@ -1,0 +1,57 @@
+# ---------------------------------------------------------------
+# UHQ Panel OS — DÉMO en une commande (essai local, données jetables)
+#
+#   docker compose -f docker-compose.demo.yml up -d
+#   → http://localhost:8000   (jeton d'installation : docker compose -f docker-compose.demo.yml logs app | grep TOKEN)
+#
+# Terminez l'assistant /setup, puis tableau de bord → « Premiers pas » → « Charger des données de démonstration »
+# pour créer des comptes fictifs (bloqués : ils ne servent à rien d'autre qu'à visiter le panel).
+#
+# Tout est supprimé avec :  docker compose -f docker-compose.demo.yml down -v
+# Ne PAS utiliser en production : voir docker-compose.yml.
+# ---------------------------------------------------------------
+name: uhq-demo
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: uhq
+      POSTGRES_PASSWORD: demo_only
+      POSTGRES_DB: uhqpanel
+    volumes:
+      - demo-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U uhq -d uhqpanel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    image: bloumesas/uhq-panel-os:latest
+    pull_policy: always
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000/tcp"
+      - "990:990/tcp"
+    environment:
+      DATABASE_URL: postgresql://uhq:demo_only@db:5432/uhqpanel
+      DATA_DIR: /app/data
+      PROXY_PORT: "990"
+      API_PORT: "8000"
+    volumes:
+      - demo-appdata:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+volumes:
+  demo-pgdata:
+  demo-appdata:

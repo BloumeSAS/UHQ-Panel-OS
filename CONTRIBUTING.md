@@ -11,7 +11,7 @@ Thanks for your interest! Bug reports, ideas, documentation fixes, translations 
 
 ## Development setup
 
-Requirements: Node.js 20+, PostgreSQL 16 (or `docker compose up -d db`).
+Requirements: Node.js 22+, PostgreSQL 16 (or `docker compose up -d db`).
 
 ```bash
 git clone https://github.com/BloumeSAS/UHQ-Panel-OS.git

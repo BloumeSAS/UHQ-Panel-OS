@@ -45,6 +45,20 @@ It is built and maintained by [Bloume SAS](https://bloume.fr), sponsored by [UHQ
 | **Onboarding** | Setup wizard, installation token, guided tour, demo data, public status page |
 | **i18n** | French and English, for the panel and the API |
 
+## How it compares
+
+UHQ Panel OS is built to **operate and resell** a proxy service. Other tools solve neighbouring problems, so the right choice depends on what you need. This table is based on each project's public documentation; corrections are welcome.
+
+| | **UHQ Panel OS** | luminati-proxy (Bright Data Proxy Manager) | 3proxy | Squid |
+|---|---|---|---|---|
+| Main purpose | Run and resell your own proxy service | Manage and rotate access to the Bright Data network | Small, fast proxy server | Caching and filtering proxy |
+| Web interface | Full admin panel + customer area | Local manager UI | Configuration file | None built in |
+| Customer accounts, quotas, expiry | Yes | Single operator | Basic limits in the configuration | Access lists |
+| Shop, payments, invoices | Yes (add-ons) | No | No | No |
+| Your own IP sources (servers, VPN, lists) | Yes (pool, VPN, Nodes add-on) | The provider's network | Your own interfaces | Your own interfaces |
+| Rotation and sticky sessions | Yes (`-session-` suffix, automatic replacement of failing upstreams) | Yes, with detailed rules | Manual | Limited |
+| Self-hosted, open source | Yes (MIT) | Yes | Yes | Yes |
+
 ## Official add-ons (free)
 
 | Add-on | Purpose | Video |
@@ -72,6 +86,14 @@ All official add-ons are bundled in the image and enabled in one click from **Ex
 | Ideal (no interruption or lag) | 4 cores | 12 GB | 80 GB |
 
 ## Quick start
+
+### Try it in one command
+
+```bash
+docker compose -f docker-compose.demo.yml up -d   # panel on http://localhost:8000
+```
+
+The demo uses throw-away volumes: `docker compose -f docker-compose.demo.yml down -v` removes everything. After the setup wizard, create fictitious accounts from the **Load demo data** button in the dashboard "Getting started" checklist.
 
 ### Docker Compose (recommended)
 
@@ -111,7 +133,7 @@ Cloudflare cannot proxy raw TCP: put the panel on an orange-cloud record (`panel
 
 ## Development
 
-Requirements: Node.js 20+, PostgreSQL.
+Requirements: Node.js 22+, PostgreSQL 16.
 
 ```bash
 cd api && npm install && npm run start:dev   # API :8000 + proxy :990
