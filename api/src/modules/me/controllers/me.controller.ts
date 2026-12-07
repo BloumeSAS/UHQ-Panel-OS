@@ -3,6 +3,9 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  HttpException,
+  HttpStatus,
+  Post,
   NotFoundException,
   Param,
   Patch,
@@ -21,6 +24,7 @@ import { buildPoolEndpointMap, resolveConnectionEndpoint, resolveHostPortSync } 
 import { t } from '../../../common/utils/i18n';
 import { BYTES_PER_GB } from '../../../common/utils/units';
 import { AnalyticsService, clampDays, safeTz } from '../../analytics/analytics.service';
+import { SystemService } from '../../system/system.service';
 import { accountStatus } from '../../../common/utils/account-status';
 
 type Period = 'week' | 'month' | 'year' | 'all';
@@ -49,7 +53,10 @@ export class PanelMeController {
     private readonly settings: SettingsService,
     private readonly engine: ProxyServerService,
     private readonly analytics: AnalyticsService,
+    private readonly system: SystemService,
   ) {}
+
+  private readonly lastTest = new Map<string, number>();
 
   @Get('proxies')
   async proxies(@CurrentUser() me: JwtUser) {
@@ -160,6 +167,22 @@ export class PanelMeController {
   }
 
   /** Dernières requêtes servies de MON compte : hôte, durée, octets. Aucune information sur l'amont. */
+  /** « Tester ma connexion » : une vraie requête via MON compte. Seuls l'IP de sortie, le pays et la latence sont renvoyés (jamais l'amont, le FAI ni le port interne). */
+  @ApiParam({ name: 'id', description: 'ID du sous-utilisateur proxy' })
+  @Post('proxies/:id/test')
+  async testConnection(@CurrentUser() me: JwtUser, @Param('id') id: string) {
+    const proxy = await this.ownedProxy(me, id);
+    const last = this.lastTest.get(proxy.id) ?? 0;
+    if (Date.now() - last < 10_000) throw new HttpException('Too many tests, retry in a few seconds', HttpStatus.TOO_MANY_REQUESTS);
+    this.lastTest.set(proxy.id, Date.now());
+    if (this.lastTest.size > 5000) this.lastTest.delete(this.lastTest.keys().next().value as string);
+    const r: any = await this.system.testAccount(proxy.id);
+    return {
+      status: 'success',
+      data: { ok: !!r.ok, latencyMs: r.ms ?? null, ip: r.ok ? r.ip : null, country: r.ok ? r.country ?? null : null, reason: r.ok ? null : r.reason ?? (r.status ? 'upstream' : 'unreachable') },
+    };
+  }
+
   @ApiParam({ name: 'id', description: 'ID du sous-utilisateur proxy' })
   @Get('proxies/:id/requests')
   async requests(@CurrentUser() me: JwtUser, @Param('id') id: string) {

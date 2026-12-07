@@ -14,5 +14,6 @@ import { CustomerAlertsService } from './customer-alerts.service';
   imports: [PrismaModule, SettingsModule, BackupModule, AddonsModule],
   controllers: [SystemController, PublicStatusController, SetupPreflightController],
   providers: [SystemService, HealthWatchService, CustomerAlertsService],
+  exports: [SystemService],
 })
 export class SystemModule {}
