@@ -151,6 +151,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() vpnBanDurationHours?: string;
   @ApiPropertyOptional({ enum: ['proxycheck', 'vpndetection'] }) @IsOptional() @IsIn(['proxycheck', 'vpndetection']) vpnCheckProvider?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckApiKey?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnDetectionApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() scraperProxy?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() groqApiKey?: string;
   // SMTP
@@ -323,6 +324,7 @@ export const REVEALABLE_SECRETS = [
   'outgoingWebhookSecret',
   'backupS3SecretKey',
   'vpnCheckApiKey',
+  'vpnDetectionApiKey',
   'updateWebhookToken',
 ] as const;
 

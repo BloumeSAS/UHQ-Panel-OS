@@ -3,7 +3,8 @@
  * (réglage `vpnCheckProvider`, `proxycheck` par défaut). Fonctions pures,
  * sans Nest ni réseau, pour être testées seules : `VpnDetectionService`
  * construit la requête avec `vpnCheckRequest`, puis lit la réponse JSON
- * avec `parseVpnCheck`. La clé `vpnCheckApiKey` sert au service choisi.
+ * avec `parseVpnCheck`. Chaque service a sa clé : `vpnCheckApiKey` pour
+ * proxycheck.io, `vpnDetectionApiKey` pour VPNDetection (`vpnCheckKeySetting`).
  */
 export const VPN_CHECK_PROVIDERS = ['proxycheck', 'vpndetection'] as const;
 export type VpnCheckProvider = (typeof VPN_CHECK_PROVIDERS)[number];
@@ -12,6 +13,11 @@ export type VpnCheckProvider = (typeof VPN_CHECK_PROVIDERS)[number];
 export function normalizeVpnCheckProvider(value: string | null | undefined): VpnCheckProvider {
   const v = (value ?? '').trim().toLowerCase();
   return (VPN_CHECK_PROVIDERS as readonly string[]).includes(v) ? (v as VpnCheckProvider) : 'proxycheck';
+}
+
+/** Réglage qui porte la clé du service : une clé n'est jamais envoyée à l'autre service. */
+export function vpnCheckKeySetting(provider: VpnCheckProvider): 'vpnCheckApiKey' | 'vpnDetectionApiKey' {
+  return provider === 'vpndetection' ? 'vpnDetectionApiKey' : 'vpnCheckApiKey';
 }
 
 export interface VpnCheckRequest {
@@ -34,18 +40,25 @@ export function vpnCheckRequest(provider: VpnCheckProvider, ip: string, apiKey: 
   };
 }
 
-/**
- * true = VPN/proxy, false = IP propre, null = le service n'a pas tranché
- * (réponse en erreur, ou VPNDetection sans `is_vpn`) : jamais bloquant.
- */
-export function parseVpnCheck(provider: VpnCheckProvider, ip: string, json: unknown): boolean | null {
-  if (!json || typeof json !== 'object') return null;
+export interface VpnCheckResult {
+  /** true = VPN/proxy, false = IP propre, null = le service n'a pas tranché : jamais bloquant. */
+  vpn: boolean | null;
+  /**
+   * false pour une réponse en erreur (proxycheck.io `status` autre que `ok`,
+   * corps illisible), jamais mise en cache, comme avant. Une réponse
+   * VPNDetection sans `is_vpn` ne tranche pas mais se met en cache.
+   */
+  cache: boolean;
+}
+
+export function parseVpnCheck(provider: VpnCheckProvider, ip: string, json: unknown): VpnCheckResult {
+  if (!json || typeof json !== 'object') return { vpn: null, cache: false };
   const o = json as Record<string, unknown>;
   if (provider === 'vpndetection') {
-    if (o.is_tor === true || o.is_vpn === true) return true;
-    return typeof o.is_vpn === 'boolean' ? false : null;
+    if (o.is_tor === true || o.is_vpn === true) return { vpn: true, cache: true };
+    return { vpn: typeof o.is_vpn === 'boolean' ? false : null, cache: true };
   }
-  if (o.status !== 'ok') return null;
+  if (o.status !== 'ok') return { vpn: null, cache: false };
   const entry = o[ip] as { proxy?: unknown } | undefined;
-  return entry?.proxy === 'yes';
+  return { vpn: entry?.proxy === 'yes', cache: true };
 }

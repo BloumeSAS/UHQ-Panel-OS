@@ -106,14 +106,16 @@ export const SETTING_DEFS = {
   // ci-dessus (déclencheur différent : une seule détection positive suffit,
   // pas un seuil de tentatives). `vpnCheckProvider` choisit le service
   // interrogé par VpnDetectionService : `proxycheck` (défaut) ou
-  // `vpndetection`. `vpnCheckApiKey` est optionnelle et sert au service
-  // choisi : sans elle, proxycheck.io répond avec un quota gratuit réduit
-  // (une clé gratuite l'augmente) et VPNDetection sans le flag VPN (une
-  // clé gratuite le fournit ; https://vpndetection.io/terms,
-  // https://vpndetection.io/privacy).
+  // `vpndetection`, chacun avec sa clé optionnelle, pour qu'un changement
+  // de service n'envoie jamais la clé de l'un à l'autre. `vpnCheckApiKey`
+  // (proxycheck.io) : sans elle, quota gratuit réduit ; une clé gratuite
+  // l'augmente. `vpnDetectionApiKey` (VPNDetection) : sans elle, réponse
+  // sans le flag VPN ; une clé gratuite le fournit
+  // (https://vpndetection.io/terms, https://vpndetection.io/privacy).
   vpnBanDurationHours: { def: '24', env: undefined, secret: false },
   vpnCheckProvider: { def: 'proxycheck', env: undefined, secret: false },
   vpnCheckApiKey: { def: '', env: undefined, secret: true },
+  vpnDetectionApiKey: { def: '', env: undefined, secret: true },
   scraperProxy: { def: '', env: 'SCRAPER_PROXY', secret: true },
   groqApiKey: { def: '', env: 'GROQ_API_KEY', secret: true },
   // Clé API de l'API legacy /api/v1 — générée au setup, régénérable depuis le panel.

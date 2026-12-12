@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckRequest,
+  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckKeySetting, vpnCheckRequest,
 } from '../src/modules/proxy-engine/vpn-check-providers.ts';
 
 test('réglage vpnCheckProvider', () => {
@@ -11,6 +11,11 @@ test('réglage vpnCheckProvider', () => {
   assert.equal(normalizeVpnCheckProvider(''), 'proxycheck');
   assert.equal(normalizeVpnCheckProvider(undefined), 'proxycheck');
   assert.equal(normalizeVpnCheckProvider('inconnu'), 'proxycheck');
+});
+
+test('une clé par service', () => {
+  assert.equal(vpnCheckKeySetting('proxycheck'), 'vpnCheckApiKey');
+  assert.equal(vpnCheckKeySetting('vpndetection'), 'vpnDetectionApiKey');
 });
 
 test('requête proxycheck.io inchangée', () => {
@@ -27,16 +32,17 @@ test('requête VPNDetection : clé en en-tête Bearer, optionnelle', () => {
   assert.deepEqual(vpnCheckRequest('vpndetection', '1.2.3.4', 'abc').headers, { authorization: 'Bearer abc' });
 });
 
-test('réponse proxycheck.io', () => {
-  assert.equal(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'yes' } }), true);
-  assert.equal(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'no' } }), false);
-  assert.equal(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'denied', message: 'quota' }), null);
+test('réponse proxycheck.io : une erreur ne se met pas en cache', () => {
+  assert.deepEqual(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'yes' } }), { vpn: true, cache: true });
+  assert.deepEqual(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'no' } }), { vpn: false, cache: true });
+  assert.deepEqual(parseVpnCheck('proxycheck', '1.2.3.4', { status: 'denied', message: 'quota' }), { vpn: null, cache: false });
+  assert.deepEqual(parseVpnCheck('proxycheck', '1.2.3.4', null), { vpn: null, cache: false });
 });
 
 test('réponse VPNDetection : VPN ou Tor bloquent, sans is_vpn rien ne tranche', () => {
-  assert.equal(parseVpnCheck('vpndetection', '146.70.55.196', { ip: '146.70.55.196', is_vpn: true, is_tor: false }), true);
-  assert.equal(parseVpnCheck('vpndetection', '185.220.101.1', { ip: '185.220.101.1', is_tor: true }), true);
-  assert.equal(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_vpn: false, is_tor: false }), false);
-  assert.equal(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_tor: false }), null);
-  assert.equal(parseVpnCheck('vpndetection', '8.8.8.8', null), null);
+  assert.deepEqual(parseVpnCheck('vpndetection', '146.70.55.196', { ip: '146.70.55.196', is_vpn: true, is_tor: false }), { vpn: true, cache: true });
+  assert.deepEqual(parseVpnCheck('vpndetection', '185.220.101.1', { ip: '185.220.101.1', is_tor: true }), { vpn: true, cache: true });
+  assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_vpn: false, is_tor: false }), { vpn: false, cache: true });
+  assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_tor: false }), { vpn: null, cache: true });
+  assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', null), { vpn: null, cache: false });
 });

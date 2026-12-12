@@ -169,6 +169,7 @@ export default function Settings() {
     'outgoingWebhookSecret',
     'backupS3SecretKey',
     'vpnCheckApiKey',
+    'vpnDetectionApiKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -582,9 +583,15 @@ export default function Settings() {
                   <option value="vpndetection">VPNDetection</option>
                 </select>
               </F>
-              <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>
-                <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder={`${form.vpnCheckProvider === 'vpndetection' ? 'VPNDetection' : 'proxycheck.io'} (optionnel)`} />
-              </F>
+              {form.vpnCheckProvider === 'vpndetection' ? (
+                <F label={t('settings.vpnDetectionApiKey')} hint={t('settings.vpnDetectionApiKeyHint')}>
+                  <SecretField k="vpnDetectionApiKey" form={form} set={set} placeholder="VPNDetection (optionnel)" />
+                </F>
+              ) : (
+                <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>
+                  <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder="proxycheck.io (optionnel)" />
+                </F>
+              )}
             </Grid>
 
             <Separator label={t('settings.retention')} />

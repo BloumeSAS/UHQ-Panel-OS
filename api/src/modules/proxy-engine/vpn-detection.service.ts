@@ -6,7 +6,9 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import * as readline from 'readline';
 import { SettingsService } from '../../config/settings.service';
-import { normalizeVpnCheckProvider, parseVpnCheck, vpnCheckRequest } from './vpn-check-providers';
+import {
+  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckKeySetting, vpnCheckRequest, type VpnCheckProvider,
+} from './vpn-check-providers';
 
 interface AsnRange {
   /** IP de départ de la plage, encodée en entier (v4 : 32 bits, v6 : 128 bits). */
@@ -94,6 +96,8 @@ export class VpnDetectionService {
   private loaded = false;
   private loadingPromise: Promise<void> | null = null;
   private readonly apiCache = new Map<string, { vpn: boolean | null; expires: number }>();
+  /** Service dont `apiCache` garde les réponses : le cache est vidé quand le réglage change. */
+  private apiCacheProvider: VpnCheckProvider | null = null;
 
   constructor(private readonly settings: SettingsService) {
     setInterval(() => this.sweepApiCache(), API_CACHE_SWEEP_MS).unref();
@@ -144,18 +148,23 @@ export class VpnDetectionService {
 
   /**
    * Vérifie via le service du réglage `vpnCheckProvider` : proxycheck.io
-   * (défaut) ou VPNDetection, tous deux gratuits sans clé, `vpnCheckApiKey`
-   * servant au service choisi. Une réponse qui ne tranche pas (`null`) est
-   * aussi mise en cache, pour ne pas ré-interroger le service à chaque
-   * connexion de la même IP.
+   * (défaut) ou VPNDetection, tous deux gratuits sans clé, chacun avec sa
+   * clé optionnelle (`vpnCheckKeySetting`). Une réponse VPNDetection sans
+   * `is_vpn` (`null`) est aussi mise en cache, pour ne pas ré-interroger le
+   * service à chaque connexion de la même IP ; une réponse en erreur ne
+   * l'est pas. Changer de service vide le cache.
    */
   private async checkApi(ip: string): Promise<boolean | null> {
+    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
+    if (provider !== this.apiCacheProvider) {
+      this.apiCache.clear();
+      this.apiCacheProvider = provider;
+    }
     const cached = this.apiCache.get(ip);
     if (cached && cached.expires > Date.now()) return cached.vpn;
 
-    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
     try {
-      const { url, headers } = vpnCheckRequest(provider, ip, this.settings.get('vpnCheckApiKey'));
+      const { url, headers } = vpnCheckRequest(provider, ip, this.settings.get(vpnCheckKeySetting(provider)));
       const { statusCode, body } = await request(url, {
         method: 'GET',
         headers,
@@ -170,8 +179,8 @@ export class VpnDetectionService {
         return null;
       }
       const json: unknown = await body.json();
-      const vpn = parseVpnCheck(provider, ip, json);
-      this.apiCache.set(ip, { vpn, expires: Date.now() + API_CACHE_TTL_MS });
+      const { vpn, cache } = parseVpnCheck(provider, ip, json);
+      if (cache) this.apiCache.set(ip, { vpn, expires: Date.now() + API_CACHE_TTL_MS });
       return vpn;
     } catch (e) {
       this.logger.debug(`Vérification ${provider} indisponible pour ${ip} : ${e}`);
