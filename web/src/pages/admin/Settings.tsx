@@ -572,8 +572,18 @@ export default function Settings() {
               <F label={t('settings.vpnBanDurationHours')} hint={t('settings.vpnBanDurationHoursHint')}>
                 <Input value={form.vpnBanDurationHours ?? ''} onChange={(e) => set('vpnBanDurationHours', e.target.value)} placeholder="24" />
               </F>
+              <F label={t('settings.vpnCheckProvider')} hint={t('settings.vpnCheckProviderHint')}>
+                <select
+                  value={form.vpnCheckProvider || 'proxycheck'}
+                  onChange={(e) => set('vpnCheckProvider', e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="proxycheck">proxycheck.io</option>
+                  <option value="vpndetection">VPNDetection</option>
+                </select>
+              </F>
               <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>
-                <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder="proxycheck.io (optionnel)" />
+                <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder={`${form.vpnCheckProvider === 'vpndetection' ? 'VPNDetection' : 'proxycheck.io'} (optionnel)`} />
               </F>
             </Grid>
 
