@@ -149,6 +149,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() proxyAuthFailBanWindowSec?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() proxyAuthAutoBanDurationHours?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnBanDurationHours?: string;
+  @ApiPropertyOptional({ enum: ['proxycheck', 'vpndetection'] }) @IsOptional() @IsIn(['proxycheck', 'vpndetection']) vpnCheckProvider?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() scraperProxy?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() groqApiKey?: string;
