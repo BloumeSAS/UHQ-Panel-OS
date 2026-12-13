@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.28.x
+
+### v2.28.0 — IP2Location.io pour l'anti-VPN
+- Anti-VPN : IP2Location.io au choix (clé API facultative). Les offres Free et Starter ne signalent que les proxys ouverts, pas les VPN ni Tor.
+- Docker : étape de construction de sing-box en Alpine 3.25.
+- Contribution de @kim-ip2location.
+- [UHQ Panel OS v2.28.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.28.0)
+
 ## v2.27.x
 
 ### v2.27.0 — Choix du service de détection VPN
