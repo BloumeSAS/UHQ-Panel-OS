@@ -169,6 +169,7 @@ export default function Settings() {
     'outgoingWebhookSecret',
     'backupS3SecretKey',
     'vpnCheckApiKey',
+    'vpnDetectionApiKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -572,9 +573,25 @@ export default function Settings() {
               <F label={t('settings.vpnBanDurationHours')} hint={t('settings.vpnBanDurationHoursHint')}>
                 <Input value={form.vpnBanDurationHours ?? ''} onChange={(e) => set('vpnBanDurationHours', e.target.value)} placeholder="24" />
               </F>
-              <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>
-                <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder="proxycheck.io (optionnel)" />
+              <F label={t('settings.vpnCheckProvider')} hint={t('settings.vpnCheckProviderHint')}>
+                <select
+                  value={form.vpnCheckProvider || 'proxycheck'}
+                  onChange={(e) => set('vpnCheckProvider', e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="proxycheck">proxycheck.io</option>
+                  <option value="vpndetection">VPNDetection</option>
+                </select>
               </F>
+              {form.vpnCheckProvider === 'vpndetection' ? (
+                <F label={t('settings.vpnDetectionApiKey')} hint={t('settings.vpnDetectionApiKeyHint')}>
+                  <SecretField k="vpnDetectionApiKey" form={form} set={set} placeholder="VPNDetection (optionnel)" />
+                </F>
+              ) : (
+                <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>
+                  <SecretField k="vpnCheckApiKey" form={form} set={set} placeholder="proxycheck.io (optionnel)" />
+                </F>
+              )}
             </Grid>
 
             <Separator label={t('settings.retention')} />

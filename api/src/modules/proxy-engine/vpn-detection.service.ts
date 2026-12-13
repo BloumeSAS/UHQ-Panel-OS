@@ -6,6 +6,9 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import * as readline from 'readline';
 import { SettingsService } from '../../config/settings.service';
+import {
+  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckKeySetting, vpnCheckRequest, type VpnCheckProvider,
+} from './vpn-check-providers';
 
 interface AsnRange {
   /** IP de départ de la plage, encodée en entier (v4 : 32 bits, v6 : 128 bits). */
@@ -92,7 +95,9 @@ export class VpnDetectionService {
   private ranges: AsnRange[] = [];
   private loaded = false;
   private loadingPromise: Promise<void> | null = null;
-  private readonly apiCache = new Map<string, { vpn: boolean; expires: number }>();
+  private readonly apiCache = new Map<string, { vpn: boolean | null; expires: number }>();
+  /** Service dont `apiCache` garde les réponses : le cache est vidé quand le réglage change. */
+  private apiCacheProvider: VpnCheckProvider | null = null;
 
   constructor(private readonly settings: SettingsService) {
     setInterval(() => this.sweepApiCache(), API_CACHE_SWEEP_MS).unref();
@@ -121,7 +126,8 @@ export class VpnDetectionService {
 
   /**
    * true si `ip` est un VPN/proxy. Deux signaux combinés (OR) :
-   *  1. proxycheck.io — UNE requête réseau par IP (résultat mis en cache
+   *  1. proxycheck.io ou VPNDetection (réglage `vpnCheckProvider`) — UNE
+   *     requête réseau par IP (résultat mis en cache
    *     `API_CACHE_TTL_MS`), service dédié à la détection VPN/proxy en
    *     temps réel, bien plus fiable que l'heuristique ASN seule (repérait
    *     "146.70.55.196" mais ratait "212.119.33.19", un VPN non hébergé
@@ -140,16 +146,28 @@ export class VpnDetectionService {
     return api === true;
   }
 
-  /** Vérifie via proxycheck.io (gratuit sans clé, quota plus large avec une clé — réglage `vpnCheckApiKey`). */
+  /**
+   * Vérifie via le service du réglage `vpnCheckProvider` : proxycheck.io
+   * (défaut) ou VPNDetection, tous deux gratuits sans clé, chacun avec sa
+   * clé optionnelle (`vpnCheckKeySetting`). Une réponse VPNDetection sans
+   * `is_vpn` (`null`) est aussi mise en cache, pour ne pas ré-interroger le
+   * service à chaque connexion de la même IP ; une réponse en erreur ne
+   * l'est pas. Changer de service vide le cache.
+   */
   private async checkApi(ip: string): Promise<boolean | null> {
+    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
+    if (provider !== this.apiCacheProvider) {
+      this.apiCache.clear();
+      this.apiCacheProvider = provider;
+    }
     const cached = this.apiCache.get(ip);
     if (cached && cached.expires > Date.now()) return cached.vpn;
 
     try {
-      const apiKey = this.settings.get('vpnCheckApiKey');
-      const url = `https://proxycheck.io/v2/${encodeURIComponent(ip)}?vpn=1&asn=0${apiKey ? `&key=${encodeURIComponent(apiKey)}` : ''}`;
+      const { url, headers } = vpnCheckRequest(provider, ip, this.settings.get(vpnCheckKeySetting(provider)));
       const { statusCode, body } = await request(url, {
         method: 'GET',
+        headers,
         headersTimeout: 5000,
         bodyTimeout: 5000,
       });
@@ -160,14 +178,12 @@ export class VpnDetectionService {
         await body.dump().catch(() => {});
         return null;
       }
-      const json: any = await body.json();
-      if (json?.status !== 'ok') return null;
-      const entry = json[ip];
-      const vpn = entry?.proxy === 'yes';
-      this.apiCache.set(ip, { vpn, expires: Date.now() + API_CACHE_TTL_MS });
+      const json: unknown = await body.json();
+      const { vpn, cache } = parseVpnCheck(provider, ip, json);
+      if (cache) this.apiCache.set(ip, { vpn, expires: Date.now() + API_CACHE_TTL_MS });
       return vpn;
     } catch (e) {
-      this.logger.debug(`Vérification proxycheck.io indisponible pour ${ip} : ${e}`);
+      this.logger.debug(`Vérification ${provider} indisponible pour ${ip} : ${e}`);
       return null;
     }
   }
