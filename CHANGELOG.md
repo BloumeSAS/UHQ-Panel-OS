@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.27.x
+
+### v2.27.0 — Choix du service de détection VPN
+- Anti-VPN : choix du service de détection (proxycheck.io par défaut, ou VPNDetection), avec une clé API distincte pour chacun.
+- Changer de service vide le cache des vérifications.
+- Contribution de @UmanShahzad.
+- [UHQ Panel OS v2.27.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.27.0)
+
 ## v2.26.x
 
 ### v2.26.1 — Performance moteur et nodes IPv6
