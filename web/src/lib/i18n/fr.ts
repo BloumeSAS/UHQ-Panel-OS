@@ -424,6 +424,8 @@ const fr: Language = {
     'settings.vpnCheckApiKeyHint': "Optionnelle — la détection VPN fonctionne sans clé (quota gratuit réduit). Une clé gratuite sur proxycheck.io augmente le quota de requêtes. Utilisée en complément de la base ASN locale (DB-IP Lite, gratuite, toujours active).",
     'settings.vpnDetectionApiKey': 'Clé API VPNDetection',
     'settings.vpnDetectionApiKeyHint': "Optionnelle — VPNDetection répond sans clé, mais son flag VPN demande une clé gratuite sur vpndetection.io. Utilisée en complément de la base ASN locale (DB-IP Lite, gratuite, toujours active).",
+    'settings.ip2locationApiKey': 'Clé API IP2Location.io',
+    'settings.ip2locationApiKeyHint': "Optionnelle. IP2Location.io répond sans clé (1 000 requêtes par jour) ; une clé gratuite porte ce quota à 50 000 par mois. Avec les offres Free et Starter, is_proxy signale seulement les proxys ouverts, pas les VPN ni Tor ; à partir de l'offre Plus, is_proxy signale aussi les VPN et Tor. Utilisée en complément de la base ASN locale, qui reste toujours active.",
     'settings.retention': 'Rétention des données',
     'settings.notificationRetentionDays': 'Notifications (jours)',
     'settings.notificationRetentionDaysHint': 'Les notifications in-app plus anciennes sont purgées chaque jour.',

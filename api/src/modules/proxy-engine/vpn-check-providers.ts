@@ -5,8 +5,9 @@
  * construit la requête avec `vpnCheckRequest`, puis lit la réponse JSON
  * avec `parseVpnCheck`. Chaque service a sa clé : `vpnCheckApiKey` pour
  * proxycheck.io, `vpnDetectionApiKey` pour VPNDetection (`vpnCheckKeySetting`).
+ * `ip2locationApiKey` pour IP2Location.io.
  */
-export const VPN_CHECK_PROVIDERS = ['proxycheck', 'vpndetection'] as const;
+export const VPN_CHECK_PROVIDERS = ['proxycheck', 'vpndetection', 'ip2location'] as const;
 export type VpnCheckProvider = (typeof VPN_CHECK_PROVIDERS)[number];
 
 /** Valeur du réglage → service connu ; une valeur vide ou inconnue retombe sur proxycheck.io. */
@@ -16,8 +17,12 @@ export function normalizeVpnCheckProvider(value: string | null | undefined): Vpn
 }
 
 /** Réglage qui porte la clé du service : une clé n'est jamais envoyée à l'autre service. */
-export function vpnCheckKeySetting(provider: VpnCheckProvider): 'vpnCheckApiKey' | 'vpnDetectionApiKey' {
-  return provider === 'vpndetection' ? 'vpnDetectionApiKey' : 'vpnCheckApiKey';
+export function vpnCheckKeySetting(
+  provider: VpnCheckProvider,
+): 'vpnCheckApiKey' | 'vpnDetectionApiKey' | 'ip2locationApiKey' {
+  if (provider === 'vpndetection') return 'vpnDetectionApiKey';
+  if (provider === 'ip2location') return 'ip2locationApiKey';
+  return 'vpnCheckApiKey';
 }
 
 export interface VpnCheckRequest {
@@ -32,6 +37,14 @@ export function vpnCheckRequest(provider: VpnCheckProvider, ip: string, apiKey: 
     return {
       url: `https://api.vpndetection.io/${encodeURIComponent(ip)}`,
       headers: apiKey ? { authorization: `Bearer ${apiKey}` } : {},
+    };
+  }
+  if (provider === 'ip2location') {
+    // IP2Location.io (https://www.ip2location.io) : répond sans clé (1 000
+    // requêtes par jour) ; une clé gratuite donne 50 000 requêtes par mois.
+    return {
+      url: `https://api.ip2location.io/?ip=${encodeURIComponent(ip)}${apiKey ? `&key=${encodeURIComponent(apiKey)}` : ''}`,
+      headers: {},
     };
   }
   return {
@@ -57,6 +70,11 @@ export function parseVpnCheck(provider: VpnCheckProvider, ip: string, json: unkn
   if (provider === 'vpndetection') {
     if (o.is_tor === true || o.is_vpn === true) return { vpn: true, cache: true };
     return { vpn: typeof o.is_vpn === 'boolean' ? false : null, cache: true };
+  }
+  if (provider === 'ip2location') {
+    // Une erreur (clé invalide, quota) arrive sous `error` : rien ne tranche, rien en cache.
+    if (typeof o.is_proxy === 'boolean') return { vpn: o.is_proxy, cache: true };
+    return { vpn: null, cache: !('error' in o) };
   }
   if (o.status !== 'ok') return { vpn: null, cache: false };
   const entry = o[ip] as { proxy?: unknown } | undefined;
