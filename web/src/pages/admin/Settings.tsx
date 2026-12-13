@@ -170,6 +170,7 @@ export default function Settings() {
     'backupS3SecretKey',
     'vpnCheckApiKey',
     'vpnDetectionApiKey',
+    'ip2locationApiKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -581,11 +582,16 @@ export default function Settings() {
                 >
                   <option value="proxycheck">proxycheck.io</option>
                   <option value="vpndetection">VPNDetection</option>
+                  <option value="ip2location">IP2Location.io</option>
                 </select>
               </F>
               {form.vpnCheckProvider === 'vpndetection' ? (
                 <F label={t('settings.vpnDetectionApiKey')} hint={t('settings.vpnDetectionApiKeyHint')}>
                   <SecretField k="vpnDetectionApiKey" form={form} set={set} placeholder="VPNDetection (optionnel)" />
+                </F>
+              ) : form.vpnCheckProvider === 'ip2location' ? (
+                <F label={t('settings.ip2locationApiKey')} hint={t('settings.ip2locationApiKeyHint')}>
+                  <SecretField k="ip2locationApiKey" form={form} set={set} placeholder="IP2Location.io (optionnel)" />
                 </F>
               ) : (
                 <F label={t('settings.vpnCheckApiKey')} hint={t('settings.vpnCheckApiKeyHint')}>

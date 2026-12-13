@@ -424,6 +424,8 @@ const en: Language = {
     'settings.vpnCheckApiKeyHint': 'Optional — VPN detection works without a key (reduced free quota). A free key from proxycheck.io raises the request quota. Used alongside the local ASN database (DB-IP Lite, free, always active).',
     'settings.vpnDetectionApiKey': 'VPNDetection API key',
     'settings.vpnDetectionApiKeyHint': 'Optional — VPNDetection answers without a key, but its VPN flag needs a free key from vpndetection.io. Used alongside the local ASN database (DB-IP Lite, free, always active).',
+    'settings.ip2locationApiKey': 'IP2Location.io API key',
+    'settings.ip2locationApiKeyHint': 'Optional. IP2Location.io answers without a key (1,000 queries a day); a free key raises that to 50,000 a month. On the Free and Starter plans, is_proxy flags open proxies only, not VPN or Tor; the Plus plan and above also flag VPN and Tor through is_proxy. Used alongside the local ASN database, which stays always active.',
     'settings.retention': 'Data retention',
     'settings.notificationRetentionDays': 'Notifications (days)',
     'settings.notificationRetentionDaysHint': 'In-app notifications older than this are purged daily.',

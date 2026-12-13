@@ -116,6 +116,8 @@ export const SETTING_DEFS = {
   vpnCheckProvider: { def: 'proxycheck', env: undefined, secret: false },
   vpnCheckApiKey: { def: '', env: undefined, secret: true },
   vpnDetectionApiKey: { def: '', env: undefined, secret: true },
+  // IP2Location.io : sans clé, 1 000 requêtes par jour ; une clé gratuite en donne 50 000 par mois.
+  ip2locationApiKey: { def: '', env: undefined, secret: true },
   scraperProxy: { def: '', env: 'SCRAPER_PROXY', secret: true },
   groqApiKey: { def: '', env: 'GROQ_API_KEY', secret: true },
   // Clé API de l'API legacy /api/v1 — générée au setup, régénérable depuis le panel.

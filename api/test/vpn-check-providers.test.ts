@@ -7,6 +7,7 @@ import {
 test('réglage vpnCheckProvider', () => {
   assert.equal(normalizeVpnCheckProvider('vpndetection'), 'vpndetection');
   assert.equal(normalizeVpnCheckProvider(' VPNDetection '), 'vpndetection');
+  assert.equal(normalizeVpnCheckProvider('ip2location'), 'ip2location');
   assert.equal(normalizeVpnCheckProvider('proxycheck'), 'proxycheck');
   assert.equal(normalizeVpnCheckProvider(''), 'proxycheck');
   assert.equal(normalizeVpnCheckProvider(undefined), 'proxycheck');
@@ -16,6 +17,7 @@ test('réglage vpnCheckProvider', () => {
 test('une clé par service', () => {
   assert.equal(vpnCheckKeySetting('proxycheck'), 'vpnCheckApiKey');
   assert.equal(vpnCheckKeySetting('vpndetection'), 'vpnDetectionApiKey');
+  assert.equal(vpnCheckKeySetting('ip2location'), 'ip2locationApiKey');
 });
 
 test('requête proxycheck.io inchangée', () => {
@@ -45,4 +47,19 @@ test('réponse VPNDetection : VPN ou Tor bloquent, sans is_vpn rien ne tranche',
   assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_vpn: false, is_tor: false }), { vpn: false, cache: true });
   assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', { ip: '8.8.8.8', is_tor: false }), { vpn: null, cache: true });
   assert.deepEqual(parseVpnCheck('vpndetection', '8.8.8.8', null), { vpn: null, cache: false });
+});
+
+test('requête IP2Location.io : clé en paramètre, optionnelle', () => {
+  assert.deepEqual(vpnCheckRequest('ip2location', '2001:db8::1', ''), {
+    url: 'https://api.ip2location.io/?ip=2001%3Adb8%3A%3A1', headers: {},
+  });
+  assert.equal(vpnCheckRequest('ip2location', '1.2.3.4', 'k&1').url, 'https://api.ip2location.io/?ip=1.2.3.4&key=k%261');
+});
+
+test('réponse IP2Location.io : is_proxy tranche, une erreur ne se met pas en cache', () => {
+  assert.deepEqual(parseVpnCheck('ip2location', '8.8.8.8', { ip: '8.8.8.8', country_code: 'US', is_proxy: false }), { vpn: false, cache: true });
+  assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', { ip: '1.2.3.4', is_proxy: true }), { vpn: true, cache: true });
+  assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', { ip: '1.2.3.4', country_code: 'US' }), { vpn: null, cache: true });
+  assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', { error: { error_code: 10003, error_message: 'Invalid API key.' } }), { vpn: null, cache: false });
+  assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', null), { vpn: null, cache: false });
 });
