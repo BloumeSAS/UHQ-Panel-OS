@@ -131,6 +131,12 @@ export async function fetchPublicText(startUrl: string): Promise<string> {
 const HELPER = '/usr/local/bin/uhq-vpn-helper';
 /** Démarrages (essais) simultanés autorisés au-delà du plafond de tunnels actifs. */
 const PROBE_EXTRA = 4;
+/** Processus sing-box partagés démarrés en même temps au plus. */
+const MAX_SHARD_STARTS = 3;
+/** Échecs consécutifs inexpliqués d'un processus partagé avant de revenir (temporairement) à un processus par tunnel. */
+const SHARD_FAIL_LIMIT = 3;
+/** En mode de repli, tunnels sing-box individuels actifs au plus (un processus chacun ≈ 50 Mo). */
+const LEGACY_FALLBACK_MAX = 25;
 /** Emplacements OpenVPN (tunnel noyau) : périphérique uvpnN, table de routage OVPN_TABLE+N, règle de priorité OVPN_PRIO+N. */
 const OVPN_SLOTS = 2000;
 const OVPN_TABLE = 10000;
@@ -228,6 +234,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private readonly shards = new Map<string, Shard>();
   /** Après un échec inexpliqué d'un processus partagé : retour temporaire au démarrage d'un processus par tunnel. */
   private shardsDisabledUntil = 0;
+  private shardStarts = 0;
+  private shardFailStreak = 0;
   private timer?: NodeJS.Timeout;
   private syncTimer?: NodeJS.Timeout;
   private busy = false;
@@ -543,7 +551,13 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     // Plein : on continue seulement à DÉCOUVRIR des vivants (jamais essayés) avec la marge d'essais ; sinon on remplit les emplacements libres.
     const probeBudget = (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting;
     // Démarrages par passage (15 s) : proportionnels au plafond (500 tunnels → 40 par passage), sinon des centaines de VPN mettent des heures à démarrer.
-    const free = Math.min(probeBudget, Math.max(12, Math.min(80, Math.ceil(max / 12))));
+    const shardMode = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1))) > 1 && Date.now() >= this.shardsDisabledUntil;
+    const perTick = Math.max(12, Math.min(80, Math.ceil(max / 12)));
+    // Processus partagés : on démarre des processus PLEINS (un processus Go coûte ~50 Mo de base, que le lot soit petit ou grand),
+    // et au plus MAX_SHARD_STARTS à la fois (sinon des dizaines de démarrages simultanés dépassent le délai et saturent le CPU).
+    const free = shardMode
+      ? this.shardStarts >= MAX_SHARD_STARTS ? 0 : Math.min(probeBudget, Math.max(perTick, Math.min(100, Math.round(this.settings.getNumber('vpnShardSize'))) * (MAX_SHARD_STARTS - this.shardStarts)))
+      : Math.min(probeBudget, perTick);
     if (free > 0 && max > 0) {
       const picks = eligible()
         .filter((r) => !full || (tier(r) >= 1 && tier(r) <= 2))
@@ -554,6 +568,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         const cfgBy = new Map(cfgs.map((c) => [c.id, c.vpnConfig]));
         const shardSize = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
         const batch: { t: Tunnel; country: string | null }[] = [];
+        const shardSizeWanted = shardSize;
+        const legacyActive = () => [...this.tunnels.values()].filter((x) => x.kind !== 'openvpn' && !x.shard && (x.state === 'up' || x.state === 'starting')).length;
         for (const r of picks) {
           const config = cfgBy.get(r.id);
           if (!config) continue;
@@ -575,7 +591,14 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
             t.state = 'starting';
             t.error = undefined;
             batch.push({ t, country: r.country });
-          } else void this.start(t, r.country, max);
+          } else {
+            // Repli (ou OpenVPN) : un processus par tunnel. Pendant un repli du mode partagé, on borne leur nombre.
+            if (t.kind !== 'openvpn' && shardSizeWanted > 1 && legacyActive() >= LEGACY_FALLBACK_MAX) {
+              t.state = 'down';
+              continue;
+            }
+            void this.start(t, r.country, max);
+          }
         }
         for (let i = 0; i < batch.length; i += shardSize) void this.startShard(batch.slice(i, i + shardSize), max);
       }
@@ -727,6 +750,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    * processus relancé avec les autres ; un échec sans indice désactive le mode partagé pendant 10 min (retour à un processus par tunnel).
    */
   private async startShard(batch: { t: Tunnel; country: string | null }[], max: number) {
+    this.shardStarts += 1;
+    try {
+      await this.startShardInner(batch, max);
+    } finally {
+      this.shardStarts -= 1;
+    }
+  }
+
+  private async startShardInner(batch: { t: Tunnel; country: string | null }[], max: number) {
     let members = batch.filter((m) => {
       m.t.log = [];
       try {
@@ -802,12 +834,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         };
         await Promise.all(Array.from({ length: Math.min(10, members.length) }, worker));
         if (![...sh.members].some((mid) => this.tunnels.get(mid)?.state === 'up' || this.tunnels.get(mid)?.state === 'starting')) this.killShard(sh);
+        this.shardFailStreak = 0;
         const again = setTimeout(() => void this.tick(), 1000);
         again.unref();
         return;
       } catch (e) {
         if (proc && proc.exitCode === null) proc.kill('SIGKILL');
         fs.rm(file, { force: true }, () => undefined);
+        // Port local pris entre sa réservation et le démarrage (autre connexion sortante) : on retente aussitôt avec d'autres ports.
+        if (/address already in use/i.test(log.join('\n')) && attempt < 2) continue;
         const faulty = shardFaultyIndexes(log.join('\n'), members.length);
         if (faulty.length > 0 && attempt < 2) {
           const bad = new Set(faulty);
@@ -817,14 +852,19 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           members = members.filter((_, i) => !bad.has(i));
           continue;
         }
-        // Échec sans indice exploitable : retour au démarrage individuel pendant un moment, ces tunnels sont réessayés au prochain passage.
-        this.logger.warn(`sing-box partagé (${members.length} tunnels) : ${(e as Error).message} — retour temporaire à un processus par tunnel.`);
-        this.shardsDisabledUntil = Date.now() + 10 * 60_000;
+        // Échec sans indice exploitable : réessai plus tard (charge passagère). Après plusieurs échecs de suite, retour temporaire à un
+        // processus par tunnel (au plus LEGACY_FALLBACK_MAX actifs : ~50 Mo chacun).
+        this.shardFailStreak += 1;
+        this.logger.warn(`sing-box partagé (${members.length} tunnels) : ${(e as Error).message} — échec ${this.shardFailStreak}/${SHARD_FAIL_LIMIT}.`);
+        if (this.shardFailStreak >= SHARD_FAIL_LIMIT) {
+          this.shardsDisabledUntil = Date.now() + 10 * 60_000;
+          this.shardFailStreak = 0;
+        }
         for (const m of members) {
           m.t.state = 'down';
           m.t.shard = undefined;
           m.t.port = undefined;
-          m.t.nextTryAt = 0;
+          m.t.nextTryAt = Date.now() + 20_000;
         }
         return;
       }
