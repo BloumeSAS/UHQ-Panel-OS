@@ -120,12 +120,121 @@ export class BackupService implements OnModuleInit {
             this.logger.warn('Planification des sauvegardes absente ou obsolète — replanification.');
             this.reschedule();
           }
+          await this.catchUpIfMissed();
         } catch (e) {
           this.logger.error(`Backup watchdog: ${(e as Error)?.message ?? e}`);
         }
       })();
     }, 60_000);
     this.watchdog.unref?.();
+  }
+
+  private autoRunning = false;
+  private static readonly AUTO_KEY = '__backup.lastAuto';
+
+  /** Dernier résultat d'une sauvegarde AUTOMATIQUE (persisté : survit aux redéploiements). */
+  private async readLastAuto(): Promise<{ at: number; ok: boolean; error?: string; file?: string; failedAt?: number } | null> {
+    try {
+      const row = await this.prisma.setting.findUnique({ where: { key: BackupService.AUTO_KEY } });
+      return row?.value ? JSON.parse(row.value) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async writeLastAuto(v: { at: number; ok: boolean; error?: string; file?: string; failedAt?: number }): Promise<void> {
+    try {
+      const value = JSON.stringify(v);
+      await this.prisma.setting.upsert({
+        where: { key: BackupService.AUTO_KEY },
+        create: { key: BackupService.AUTO_KEY, value },
+        update: { value },
+      });
+    } catch (e) {
+      this.logger.warn(`Impossible d'enregistrer l'état de la sauvegarde auto : ${(e as Error).message}`);
+    }
+  }
+
+  /**
+   * Exécute UNE sauvegarde automatique (déclenchée par le cron ou par le rattrapage) : jamais deux en parallèle,
+   * résultat persisté pour que le rattrapage et le panel sachent ce qui s'est réellement passé.
+   */
+  private async runAuto(origin: 'cron' | 'catch-up'): Promise<void> {
+    if (this.autoRunning || this.manualRun.running) return;
+    this.autoRunning = true;
+    const startedAt = Date.now();
+    const storageType = this.settings.get('backupStorageType') || 'local';
+    this.logger.log(`Triggering scheduled database backup (${origin}, storage: ${storageType})...`);
+    try {
+      await this.waitForQuietWindow();
+      const filename = await this.runBackup();
+      this.logger.log(`Scheduled backup finished in ${Date.now() - startedAt}ms: ${filename}`);
+      await this.writeLastAuto({ at: Date.now(), ok: true, file: filename });
+    } catch (err: any) {
+      this.logger.error(`Scheduled backup failed after ${Date.now() - startedAt}ms: ${err?.message ?? err}`);
+      // Échec : on garde la date de la dernière réussite pour que le rattrapage réessaie, et on trace l'erreur.
+      const prev = await this.readLastAuto();
+      await this.writeLastAuto({ at: prev?.at ?? 0, ok: false, error: String(err?.message ?? err).slice(0, 300), failedAt: Date.now() });
+      void this.notifications
+        .notifySystemAlert({
+          id: 'backup-failed',
+          severity: 'critical',
+          title: this.settings.get('defaultLang') === 'en' ? '🚨 Backup failed' : '🚨 Sauvegarde échouée',
+          message: String(err?.message ?? err).slice(0, 300),
+          link: '/settings?tab=backups',
+        })
+        .catch(() => undefined);
+    } finally {
+      this.autoRunning = false;
+    }
+  }
+
+  /** Écart entre deux exécutions planifiées successives de l'expression cron (ms), ou null si illisible. */
+  private cronIntervalMs(expr: string): number | null {
+    try {
+      const probe = new CronJob(expr, () => undefined);
+      const [a, b] = probe.nextDates(2) as any[];
+      return a && b ? b.toMillis() - a.toMillis() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Rattrapage : le cron ne tourne qu'en mémoire. Un conteneur redéployé (ou arrêté) à l'heure prévue manquait la
+   * sauvegarde sans aucune trace, et la suivante n'arrivait que le lendemain. Si la dernière réussite remonte à plus
+   * d'une période et demie, on lance la sauvegarde maintenant. Sans historique, on pose un point de départ (pas de
+   * sauvegarde surprise juste après l'activation).
+   */
+  private async catchUpIfMissed(): Promise<void> {
+    if (!this.settings.getBool('backupDatabaseEnabled') || this.autoRunning || this.manualRun.running) return;
+    const interval = this.cronIntervalMs(this.settings.get('backupIntervalCron') || '0 0 * * *');
+    if (!interval) return;
+    const last = await this.readLastAuto();
+    if (!last) {
+      await this.writeLastAuto({ at: Date.now(), ok: true });
+      return;
+    }
+    // Échec précédent : réessai après 15 min seulement (pas de boucle serrée).
+    if (last.failedAt && Date.now() - last.failedAt < 15 * 60_000) return;
+    if (Date.now() - last.at > interval * 1.5) {
+      this.logger.warn(`Sauvegarde automatique manquée (dernière réussite : ${last.at ? new Date(last.at).toISOString() : 'jamais'}) — rattrapage.`);
+      void this.runAuto('catch-up');
+    }
+  }
+
+  /** État de la sauvegarde automatique pour le panel. */
+  async getAutoStatus() {
+    const enabled = this.settings.getBool('backupDatabaseEnabled');
+    const cron = this.settings.get('backupIntervalCron') || '0 0 * * *';
+    let nextRun: string | null = null;
+    try {
+      nextRun = new CronJob(cron, () => undefined).nextDate().toJSDate().toISOString();
+    } catch {
+      /* expression invalide */
+    }
+    const last = await this.readLastAuto();
+    return { enabled, cron, nextRun, running: this.autoRunning, last };
   }
 
   /**
@@ -154,25 +263,8 @@ export class BackupService implements OnModuleInit {
     const cronExpr = this.settings.get('backupIntervalCron') || '0 0 * * *';
     const storageType = this.settings.get('backupStorageType') || 'local';
     try {
-      const job = new CronJob(cronExpr, async () => {
-        const startedAt = Date.now();
-        this.logger.log(`Triggering scheduled database backup (storage: ${storageType})...`);
-        try {
-          await this.waitForQuietWindow();
-          const filename = await this.runBackup();
-          this.logger.log(`Scheduled backup finished in ${Date.now() - startedAt}ms: ${filename}`);
-        } catch (err) {
-          this.logger.error(`Scheduled backup failed after ${Date.now() - startedAt}ms: ${err.message}`);
-          void this.notifications
-            .notifySystemAlert({
-              id: 'backup-failed',
-              severity: 'critical',
-              title: this.settings.get('defaultLang') === 'en' ? '🚨 Backup failed' : '🚨 Sauvegarde échouée',
-              message: String(err.message).slice(0, 300),
-              link: '/settings?tab=backups',
-            })
-            .catch(() => undefined);
-        }
+      const job = new CronJob(cronExpr, () => {
+        void this.runAuto('cron');
       });
 
       this.schedulerRegistry.addCronJob(this.jobName, job);
