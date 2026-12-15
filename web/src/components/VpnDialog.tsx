@@ -45,6 +45,10 @@ const L = {
     urlHelp: 'Adresse (https) d’une page, d’un fichier texte ou d’un abonnement qui publie des configurations en clair : liens vless:// vmess:// trojan:// ss:// hy2://, liste encodée en base64, ou une configuration WireGuard / OpenVPN. Les pages protégées par un contrôle anti-robot ou qui créent un compte par visiteur ne peuvent pas être lues automatiquement : utilisez l’import manuel.',
     suggested: 'Sources suggérées (cliquer pour utiliser)',
     urlMax: 'Nombre maximum de VPN (0 = tous)',
+    urlMulti: 'Plusieurs adresses possibles (une par ligne). Les liens GitHub (github.com/…/blob/…) sont convertis automatiquement en fichier brut.',
+    files: 'Importer des fichiers (.txt, .ovpn, .conf…)',
+    filesLoaded: '{n} fichier(s) chargé(s)',
+    filesTooBig: 'Fichier trop volumineux (20 Mo maximum au total).',
     urlFound: '{n} configuration(s) trouvée(s)',
     urlNone: 'Aucune configuration reconnue à cette adresse.',
     tabState: 'Sources & état',
@@ -89,6 +93,10 @@ const L = {
     urlHelp: 'Address (https) of a page, text file or subscription that publishes plain configurations: vless:// vmess:// trojan:// ss:// hy2:// links, a base64 list, or a WireGuard / OpenVPN configuration. Pages behind bot protection or that create one account per visitor cannot be read automatically: use manual import.',
     suggested: 'Suggested sources (click to use)',
     urlMax: 'Maximum number of VPNs (0 = all)',
+    urlMulti: 'Several addresses allowed (one per line). GitHub links (github.com/…/blob/…) are converted to the raw file automatically.',
+    files: 'Import files (.txt, .ovpn, .conf…)',
+    filesLoaded: '{n} file(s) loaded',
+    filesTooBig: 'File too large (20 MB maximum in total).',
     urlFound: '{n} configuration(s) found',
     urlNone: 'No configuration recognised at this address.',
     tabState: 'Sources & status',
@@ -381,7 +389,8 @@ function UrlTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: stri
           ))}
         </div>
       </div>
-      <Input value={url} onChange={(e) => { setUrl(e.target.value); setInfo(''); }} placeholder="https://…" className="font-mono text-xs" />
+      <textarea value={url} onChange={(e) => { setUrl(e.target.value); setInfo(''); }} rows={3} spellCheck={false} placeholder="https://github.com/…/blob/main/list.txt" className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" />
+      <p className="text-[11px] text-muted-foreground">{T.urlMulti}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <PoolSelect T={T} pools={pools} value={pool} onChange={setPool} />
         <div className="space-y-1.5">
@@ -408,12 +417,26 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
   const [country, setCountry] = useState('');
   const [expiresDays, setExpiresDays] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [filesInfo, setFilesInfo] = useState('');
+  // Lecture locale des fichiers choisis (aucun envoi avant « Importer ») : leur contenu s'ajoute au texte.
+  const onFiles = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const files = Array.from(list);
+    if (files.reduce((n, f) => n + f.size, 0) > 20_000_000) {
+      toast.error(T.filesTooBig);
+      return;
+    }
+    const texts = await Promise.all(files.map((f) => f.text()));
+    setText((prev) => [prev.trim(), ...texts].filter(Boolean).join('\n'));
+    setFilesInfo(T.filesLoaded.replace('{n}', String(files.length)));
+  };
   const submit = async () => {
     setBusy(true);
     try {
       const { data: r } = await api.post('/vpn/import', { text, pool: pool || undefined, country: country || undefined, expiresDays });
       toast.success(T.imported.replace('{n}', String(r.imported)));
       setText('');
+      setFilesInfo('');
       onDone();
     } catch (e) {
       toast.error(apiError(e));
@@ -424,6 +447,13 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">{T.manualHelp}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex cursor-pointer items-center rounded-md border border-input px-3 py-1.5 text-xs font-medium hover:bg-accent">
+          {T.files}
+          <input type="file" multiple accept=".txt,.ovpn,.conf,.list,.json,text/plain" className="hidden" onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
+        </label>
+        {filesInfo && <span className="text-xs text-muted-foreground">{filesInfo}</span>}
+      </div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} spellCheck={false} className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="vless://…&#10;vmess://…&#10;[Interface]&#10;PrivateKey = …" />
       <div className="grid gap-3 sm:grid-cols-2">
         <PoolSelect T={T} pools={pools} value={pool} onChange={setPool} />
