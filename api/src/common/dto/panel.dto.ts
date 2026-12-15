@@ -116,6 +116,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() vpnMaxTunnels?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnRotateMinutes?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnRotatePercent?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnShardSize?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() siteName?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() logoUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) registrationEnabled?: boolean;
@@ -149,10 +150,16 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() proxyAuthFailBanWindowSec?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() proxyAuthAutoBanDurationHours?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnBanDurationHours?: string;
-  @ApiPropertyOptional({ enum: ['proxycheck', 'vpndetection', 'ip2location'] }) @IsOptional() @IsIn(['proxycheck', 'vpndetection', 'ip2location']) vpnCheckProvider?: string;
+  @ApiPropertyOptional({ enum: ['proxycheck', 'vpndetection', 'ip2location', 'local'] }) @IsOptional() @IsIn(['proxycheck', 'vpndetection', 'ip2location', 'local']) vpnCheckProvider?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnDetectionApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() ip2locationApiKey?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnBlockTypes?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) vpnLocalLists?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsString() maxmindAccountId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() maxmindLicenseKey?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnCidrSources?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckQuota?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() scraperProxy?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() groqApiKey?: string;
   // SMTP
@@ -327,6 +334,7 @@ export const REVEALABLE_SECRETS = [
   'vpnCheckApiKey',
   'vpnDetectionApiKey',
   'ip2locationApiKey',
+  'maxmindLicenseKey',
   'updateWebhookToken',
 ] as const;
 
