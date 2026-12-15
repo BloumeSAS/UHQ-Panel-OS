@@ -17,6 +17,8 @@ import { useConfirm } from '@/components/ConfirmDialog';
 import { CategoryFallbacks } from '@/components/CategoryFallbacks';
 import { RetryRules } from '@/components/RetryRules';
 import { BackupVerifyDialog } from '@/components/BackupVerifyDialog';
+import { AntiVpnStatus } from '@/components/AntiVpnStatus';
+import { BackupAutoStatus } from '@/components/BackupAutoStatus';
 import { cn } from '@/lib/utils';
 import { UPDATE_PRESETS } from '@/lib/updatePresets';
 import { EmailTemplates } from '@/components/EmailTemplates';
@@ -171,6 +173,7 @@ export default function Settings() {
     'vpnCheckApiKey',
     'vpnDetectionApiKey',
     'ip2locationApiKey',
+    'maxmindLicenseKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -196,6 +199,7 @@ export default function Settings() {
         'slackAlertsEnabled',
         'bloumechatAlertsEnabled',
         'backupDatabaseEnabled',
+        'vpnLocalLists',
         'invitationsEnabled',
         'skipDeadProxies',
         'checkerAutoStartEnabled',
@@ -583,9 +587,10 @@ export default function Settings() {
                   <option value="proxycheck">proxycheck.io</option>
                   <option value="vpndetection">VPNDetection</option>
                   <option value="ip2location">IP2Location.io</option>
+                  <option value="local">{t('avpn.localOpt')}</option>
                 </select>
               </F>
-              {form.vpnCheckProvider === 'vpndetection' ? (
+              {form.vpnCheckProvider === 'local' ? null : form.vpnCheckProvider === 'vpndetection' ? (
                 <F label={t('settings.vpnDetectionApiKey')} hint={t('settings.vpnDetectionApiKeyHint')}>
                   <SecretField k="vpnDetectionApiKey" form={form} set={set} placeholder="VPNDetection (optionnel)" />
                 </F>
@@ -599,6 +604,45 @@ export default function Settings() {
                 </F>
               )}
             </Grid>
+
+            <F label={t('avpn.title')} hint={t('avpn.typesHint')}>
+              <div className="flex flex-wrap gap-4 pt-1">
+                {(['vpn', 'proxy', 'tor', 'datacenter'] as const).map((ty) => {
+                  const list = String(form.vpnBlockTypes ?? 'vpn,proxy,tor,datacenter').split(/[\s,;|]+/).filter(Boolean);
+                  const on = list.includes(ty);
+                  return (
+                    <label key={ty} className="flex cursor-pointer items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={on}
+                        onChange={(e) => {
+                          const next = e.target.checked ? [...list, ty] : list.filter((x) => x !== ty);
+                          set('vpnBlockTypes', (next.length ? next : list).join(','));
+                        }}
+                      />
+                      {t(`avpn.type.${ty}`)}
+                    </label>
+                  );
+                })}
+              </div>
+            </F>
+
+            <Toggle label={t('avpn.localLists')} hint={t('avpn.localListsHint')} k="vpnLocalLists" form={form} set={set} />
+            <Grid>
+              <F label={t('avpn.maxmindId')} hint={t('avpn.maxmindHint')}>
+                <Input value={form.maxmindAccountId ?? ''} onChange={(e) => set('maxmindAccountId', e.target.value)} placeholder="123456" />
+              </F>
+              <F label={t('avpn.maxmindKey')}>
+                <SecretField k="maxmindLicenseKey" form={form} set={set} placeholder="MaxMind license key" />
+              </F>
+              <F label={t('avpn.cidrSources')} hint={t('avpn.cidrSourcesHint')}>
+                <textarea value={form.vpnCidrSources ?? ''} onChange={(e) => set('vpnCidrSources', e.target.value)} rows={3} spellCheck={false} className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="vpn|https://raw.githubusercontent.com/…" />
+              </F>
+              <F label={t('avpn.quotaLimits')} hint={t('avpn.quotaLimitsHint')}>
+                <textarea value={form.vpnCheckQuota ?? ''} onChange={(e) => set('vpnCheckQuota', e.target.value)} rows={3} spellCheck={false} className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder='{"proxycheck":{"limit":1000,"period":"day"}}' />
+              </F>
+            </Grid>
+            <AntiVpnStatus />
 
             <Separator label={t('settings.retention')} />
             <Grid>
@@ -722,6 +766,9 @@ export default function Settings() {
               </F>
               <F label={t('settings.vpnRotatePercent')} hint={t('settings.vpnRotatePercentHint')}>
                 <Input type="number" min={1} max={100} value={form.vpnRotatePercent ?? ''} onChange={(e) => set('vpnRotatePercent', e.target.value)} placeholder="34" />
+              </F>
+              <F label={t('settings.vpnShardSize')} hint={t('settings.vpnShardSizeHint')}>
+                <Input type="number" min={1} max={100} value={form.vpnShardSize ?? ''} onChange={(e) => set('vpnShardSize', e.target.value)} placeholder="50" />
               </F>
             </Grid>
 
@@ -1005,6 +1052,7 @@ export default function Settings() {
                 hint={t('settings.backupEnabledHint')}
                 k="backupDatabaseEnabled" form={form} set={set}
               />
+              <BackupAutoStatus />
 
               {(form.backupDatabaseEnabled === true || form.backupDatabaseEnabled === 'true') && (
                 <Grid className="pt-2">
