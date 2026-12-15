@@ -306,6 +306,40 @@ export function singBoxConfig(kind: VpnKind, config: string, port: number): Reco
   };
 }
 
+
+export interface ShardItem {
+  id: string;
+  kind: VpnKind;
+  config: string;
+  port: number;
+}
+
+/**
+ * UN seul processus sing-box pour plusieurs tunnels : une entrée SOCKS5 locale par VPN (tag `in<i>`), reliée par une règle de routage à
+ * SA sortie (tag `out<i>`). Un processus Go coûte ~25 Mo au repos ; 500 processus saturaient la mémoire, 10 processus de 50 tunnels non.
+ * Une configuration illisible fait échouer tout le processus au démarrage : l'appelant retire alors le fautif (cf. `shardFaultyIndexes`).
+ */
+export function singBoxShardConfig(items: ShardItem[]): Record<string, unknown> {
+  const outbounds: Record<string, unknown>[] = [];
+  const endpoints: Record<string, unknown>[] = [];
+  const inbounds: Record<string, unknown>[] = [];
+  const rules: Record<string, unknown>[] = [];
+  items.forEach((it, i) => {
+    const node = { ...(it.kind === 'wireguard' ? wireGuardEndpoint(it.config) : linkOutbound(it.config.trim())), tag: `out${i}` };
+    (it.kind === 'wireguard' ? endpoints : outbounds).push(node);
+    inbounds.push({ type: 'socks', tag: `in${i}`, listen: '127.0.0.1', listen_port: it.port });
+    rules.push({ inbound: [`in${i}`], outbound: `out${i}` });
+  });
+  return {
+    log: { level: 'warn' },
+    dns: { servers: [{ type: 'local', tag: 'local' }] },
+    inbounds,
+    ...(outbounds.length ? { outbounds } : {}),
+    ...(endpoints.length ? { endpoints } : {}),
+    route: { rules, final: 'out0', default_domain_resolver: 'local' },
+  };
+}
+
 /** Libellé de protocole affiché dans le pool (le proxy réel est un SOCKS5 local ; l'utilisateur voit le vrai protocole du VPN). */
 export function protocolLabel(kind: VpnKind, config: string): string {
   if (kind === 'openvpn') return 'openvpn';
