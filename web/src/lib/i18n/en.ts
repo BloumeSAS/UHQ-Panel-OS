@@ -721,6 +721,8 @@ const en: Language = {
     'settings.vpnRotateMinutesHint': "0 = no rotation (the same tunnels stay active). Default 10.",
     'settings.vpnRotatePercent': "Share of tunnels replaced at each rotation (%)",
     'settings.vpnRotatePercentHint': "Default 34%. Connections in a replaced tunnel are cut: avoid a very high value with a short rotation.",
+    'settings.vpnShardSize': "Tunnels per sing-box process",
+    'settings.vpnShardSizeHint': "Number of V2Ray / WireGuard tunnels grouped in one sing-box process (default 50). A process costs about 25 MB of memory at rest: 500 tunnels at 50 per process need about ten processes instead of 500. 1 = one process per tunnel (legacy behaviour).",
     'settings.integrations': 'Integrations',
     'settings.smtpServer': 'SMTP Server',
     'settings.notifications': 'Notifications',
