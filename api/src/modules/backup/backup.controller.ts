@@ -90,6 +90,12 @@ export class BackupController {
     return { status: 'success', message: 'Sauvegarde lancée en arrière-plan.' };
   }
 
+  /** État de la sauvegarde AUTOMATIQUE : activée, prochaine exécution, dernier résultat (persisté). */
+  @Get('auto-status')
+  async getAutoStatus() {
+    return { status: 'success', data: await this.backupService.getAutoStatus() };
+  }
+
   /** État de la dernière sauvegarde manuelle déclenchée — pour le polling du panel. */
   @Get('run-status')
   getRunStatus() {
