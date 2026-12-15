@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { request } from 'undici';
 import * as fs from 'fs';
@@ -6,9 +6,13 @@ import * as path from 'path';
 import * as zlib from 'zlib';
 import * as readline from 'readline';
 import { SettingsService } from '../../config/settings.service';
+import { PrismaService } from '../../database/prisma.service';
 import {
-  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckKeySetting, vpnCheckRequest, type VpnCheckProvider,
+  classifyVpnCheck, normalizeVpnCheckProvider, parseBlockTypes, parseVpnCheck, shouldBlock, vpnCheckKeySetting, vpnCheckRequest, withDefaultTypes,
+  PROVIDER_CAPS, VPN_CHECK_PROVIDERS, type VpnCheckProvider, type VpnType,
 } from './vpn-check-providers';
+import { bump, effectiveQuota, quotaStatus, type UsageMap } from './vpn-check-usage';
+import { LocalIntelService, classifyOrg } from './local-intel.service';
 
 interface AsnRange {
   /** IP de départ de la plage, encodée en entier (v4 : 32 bits, v6 : 128 bits). */
@@ -90,17 +94,90 @@ const API_CACHE_SWEEP_MS = 10 * 60_000;
 const API_CACHE_MAX_ENTRIES = 20_000;
 
 @Injectable()
-export class VpnDetectionService {
+export class VpnDetectionService implements OnModuleDestroy {
   private readonly logger = new Logger(VpnDetectionService.name);
   private ranges: AsnRange[] = [];
   private loaded = false;
   private loadingPromise: Promise<void> | null = null;
-  private readonly apiCache = new Map<string, { vpn: boolean | null; expires: number }>();
+  private readonly apiCache = new Map<string, { vpn: boolean | null; types: VpnType[]; expires: number }>();
   /** Service dont `apiCache` garde les réponses : le cache est vidé quand le réglage change. */
   private apiCacheProvider: VpnCheckProvider | null = null;
 
-  constructor(private readonly settings: SettingsService) {
+  private usage: UsageMap = {};
+  private usageLoaded = false;
+  private usageDirty = false;
+  /** Service en pause après un refus de quota (HTTP 429) : aucune requête avant cette date, les couches locales décident seules. */
+  private readonly pausedUntil = new Map<string, number>();
+  private static readonly USAGE_KEY = '__antivpn.usage';
+
+  constructor(
+    private readonly settings: SettingsService,
+    private readonly local: LocalIntelService,
+    private readonly prisma: PrismaService,
+  ) {
     setInterval(() => this.sweepApiCache(), API_CACHE_SWEEP_MS).unref();
+    setInterval(() => void this.flushUsage(), 60_000).unref();
+  }
+
+  async onModuleDestroy() {
+    await this.flushUsage();
+  }
+
+  private async ensureUsage() {
+    if (this.usageLoaded) return;
+    this.usageLoaded = true;
+    try {
+      const row = await this.prisma.setting.findUnique({ where: { key: VpnDetectionService.USAGE_KEY } });
+      if (row?.value) this.usage = { ...JSON.parse(row.value), ...this.usage };
+    } catch {
+      /* compteurs repartent de zéro */
+    }
+  }
+
+  private async flushUsage() {
+    if (!this.usageDirty) return;
+    this.usageDirty = false;
+    try {
+      const value = JSON.stringify(this.usage);
+      await this.prisma.setting.upsert({
+        where: { key: VpnDetectionService.USAGE_KEY },
+        create: { key: VpnDetectionService.USAGE_KEY, value },
+        update: { value },
+      });
+    } catch {
+      this.usageDirty = true;
+    }
+  }
+
+  private record(provider: string, error?: string) {
+    this.usage = bump(this.usage, provider, Date.now(), error);
+    this.usageDirty = true;
+  }
+
+  /** Quota effectif d'un service (réglage ou limite publique de l'offre gratuite) et consommation actuelle. */
+  quotaOf(provider: VpnCheckProvider) {
+    if (provider === 'local') return quotaStatus(undefined, null, Date.now());
+    const hasKey = !!this.settings.get(vpnCheckKeySetting(provider)).trim();
+    return quotaStatus(this.usage[provider], effectiveQuota(this.settings.get('vpnCheckQuota'), provider, hasKey), Date.now());
+  }
+
+  /** État complet pour le panel : service choisi, catégories bloquées, quotas de chaque service, couche locale. */
+  async status() {
+    await this.ensureUsage();
+    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
+    return {
+      provider,
+      blockTypes: [...parseBlockTypes(this.settings.get('vpnBlockTypes'))],
+      providers: VPN_CHECK_PROVIDERS.map((id) => ({
+        id,
+        types: PROVIDER_CAPS[id].types,
+        planNote: PROVIDER_CAPS[id].planNote,
+        keySet: id === 'local' ? null : !!this.settings.get(vpnCheckKeySetting(id)).trim(),
+        quota: this.quotaOf(id),
+      })),
+      local: this.local.status(),
+      asn: { ranges: this.ranges.length, loaded: this.loaded },
+    };
   }
 
   private sweepApiCache(): void {
@@ -125,43 +202,67 @@ export class VpnDetectionService {
   }
 
   /**
-   * true si `ip` est un VPN/proxy. Deux signaux combinés (OR) :
-   *  1. proxycheck.io ou VPNDetection (réglage `vpnCheckProvider`) — UNE
-   *     requête réseau par IP (résultat mis en cache
-   *     `API_CACHE_TTL_MS`), service dédié à la détection VPN/proxy en
-   *     temps réel, bien plus fiable que l'heuristique ASN seule (repérait
-   *     "146.70.55.196" mais ratait "212.119.33.19", un VPN non hébergé
-   *     chez un hébergeur reconnaissable par son nom ASN).
-   *  2. La base ASN locale DB-IP Lite (`checkAsnRanges`, gratuite, déjà en
-   *     mémoire, zéro latence réseau) — gardée en complément : filet de
-   *     sécurité si proxycheck.io est indisponible/quota dépassé, et
-   *     détecte aussi certains hébergeurs que proxycheck.io ne classe pas
-   *     "VPN" à proprement parler.
-   * Fail-open sur les deux : si aucun des deux signaux ne peut trancher
-   * (API injoignable ET base ASN indisponible), l'IP n'est PAS bloquée.
+   * true si `ip` doit être bloquée. Trois signaux combinés, du plus économique au plus coûteux, chacun annonçant des CATÉGORIES
+   * (vpn, proxy, tor, datacenter) ; l'IP est bloquée si l'une d'elles figure dans `vpnBlockTypes` (défaut : toutes) :
+   *  1. base ASN locale DB-IP Lite (hébergeur / marque de VPN) ;
+   *  2. couche gratuite locale (listes CIDR en arbre radix + MaxMind GeoLite2) si activée — aucune requête réseau ;
+   *  3. le service choisi (`vpnCheckProvider` : proxycheck.io, VPNDetection, IP2Location.io), une requête par IP (mise en cache
+   *     `API_CACHE_TTL_MS`), sauf si le service est « local » ou si son quota est épuisé.
+   * Fail-open : si aucun signal ne peut trancher, l'IP n'est PAS bloquée.
    */
   async isVpn(ip: string): Promise<boolean> {
-    if (await this.checkAsnRanges(ip)) return true;
-    const api = await this.checkApi(ip);
-    return api === true;
+    return (await this.detect(ip, false)).blocked;
+  }
+
+  /** Détail par couche (bouton « Tester une IP » du panel) : `full` interroge TOUTES les couches même si une a déjà tranché. */
+  async detect(ip: string, full = false) {
+    await this.ensureUsage();
+    const block = parseBlockTypes(this.settings.get('vpnBlockTypes'));
+    const found = new Set<VpnType>();
+    const layers: {
+      asn: { org: string | null; types: VpnType[] };
+      local: { enabled: boolean; types: VpnType[]; org?: string; asn?: number };
+      api: { provider: VpnCheckProvider; used: boolean; skipped?: string; vpn: boolean | null; types: VpnType[] } | null;
+    } = { asn: { org: null, types: [] }, local: { enabled: false, types: [] }, api: null };
+    const done = () => !full && shouldBlock(found, block);
+
+    const org = await this.asnOrgOf(ip);
+    if (org) {
+      const t = classifyOrg(org);
+      layers.asn = { org, types: (t.length ? t : ['datacenter']) as VpnType[] };
+      layers.asn.types.forEach((x) => found.add(x));
+    }
+    if (done()) return { blocked: true, types: [...found], layers };
+
+    const loc = this.local.lookup(ip);
+    layers.local = { enabled: this.local.enabled(), types: loc.types as VpnType[], org: loc.org, asn: loc.asn };
+    loc.types.forEach((x) => found.add(x as VpnType));
+    if (done()) return { blocked: true, types: [...found], layers };
+
+    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
+    if (provider !== 'local') {
+      const api = await this.checkApi(ip, provider);
+      layers.api = { provider, ...api };
+      api.types.forEach((x) => found.add(x));
+    }
+    return { blocked: shouldBlock(found, block), types: [...found], layers };
   }
 
   /**
-   * Vérifie via le service du réglage `vpnCheckProvider` : proxycheck.io
-   * (défaut) ou VPNDetection, tous deux gratuits sans clé, chacun avec sa
-   * clé optionnelle (`vpnCheckKeySetting`). Une réponse VPNDetection sans
-   * `is_vpn` (`null`) est aussi mise en cache, pour ne pas ré-interroger le
-   * service à chaque connexion de la même IP ; une réponse en erreur ne
-   * l'est pas. Changer de service vide le cache.
+   * Interroge le service choisi (`vpnCheckProvider`), gratuit sans clé ou avec sa clé optionnelle (`vpnCheckKeySetting`). Une réponse sans verdict
+   * (VPNDetection sans `is_vpn`) est aussi mise en cache ; une réponse en erreur ne l'est pas. Changer de service vide le cache. Chaque requête
+   * est comptée (quota) ; quota épuisé ou refus 429 = le service est laissé de côté un moment (les couches locales décident seules).
    */
-  private async checkApi(ip: string): Promise<boolean | null> {
-    const provider = normalizeVpnCheckProvider(this.settings.get('vpnCheckProvider'));
+  private async checkApi(ip: string, provider: VpnCheckProvider): Promise<{ used: boolean; skipped?: string; vpn: boolean | null; types: VpnType[] }> {
     if (provider !== this.apiCacheProvider) {
       this.apiCache.clear();
       this.apiCacheProvider = provider;
     }
     const cached = this.apiCache.get(ip);
-    if (cached && cached.expires > Date.now()) return cached.vpn;
+    if (cached && cached.expires > Date.now()) return { used: false, skipped: 'cache', vpn: cached.vpn, types: cached.types };
+
+    if ((this.pausedUntil.get(provider) ?? 0) > Date.now()) return { used: false, skipped: 'paused', vpn: null, types: [] };
+    if (this.quotaOf(provider).exhausted) return { used: false, skipped: 'quota', vpn: null, types: [] };
 
     try {
       const { url, headers } = vpnCheckRequest(provider, ip, this.settings.get(vpnCheckKeySetting(provider)));
@@ -176,34 +277,39 @@ export class VpnDetectionService {
         // la réponse (et la socket keep-alive sous-jacente) en mémoire tant
         // qu'elle n'est pas drainée.
         await body.dump().catch(() => {});
-        return null;
+        this.record(provider, `HTTP ${statusCode}`);
+        if (statusCode === 429) this.pausedUntil.set(provider, Date.now() + 5 * 60_000);
+        return { used: true, vpn: null, types: [] };
       }
       const json: unknown = await body.json();
       const { vpn, cache } = parseVpnCheck(provider, ip, json);
-      if (cache) this.apiCache.set(ip, { vpn, expires: Date.now() + API_CACHE_TTL_MS });
-      return vpn;
+      const types = withDefaultTypes(classifyVpnCheck(provider, ip, json), vpn === true);
+      this.record(provider, cache ? undefined : 'réponse en erreur');
+      if (cache) this.apiCache.set(ip, { vpn, types, expires: Date.now() + API_CACHE_TTL_MS });
+      return { used: true, vpn, types };
     } catch (e) {
+      this.record(provider, String((e as Error)?.message ?? e));
       this.logger.debug(`Vérification ${provider} indisponible pour ${ip} : ${e}`);
-      return null;
+      return { used: true, vpn: null, types: [] };
     }
   }
 
   /**
-   * true si `ip` appartient à une plage identifiée hébergeur/VPN dans la
-   * base ASN locale. Charge la base au premier appel (fichier déjà présent
+   * Organisation (ASN) propriétaire de `ip` si elle est identifiée hébergeur/VPN dans la
+   * base ASN locale (null sinon). Charge la base au premier appel (fichier déjà présent
    * sur disque → quasi instantané ; sinon télécharge — voir `ensureLoaded`).
    * Fail-open : une base absente/corrompue => "non VPN", jamais bloquant.
    */
-  private async checkAsnRanges(ip: string): Promise<boolean> {
+  private async asnOrgOf(ip: string): Promise<string | null> {
     try {
       await this.ensureLoaded();
     } catch (e) {
       this.logger.warn(`Base ASN indisponible, vérification locale ignorée pour cette requête : ${e}`);
-      return false;
+      return null;
     }
-    if (!this.ranges.length) return false;
+    if (!this.ranges.length) return null;
     const target = ipToBigInt(ip);
-    if (target == null) return false;
+    if (target == null) return null;
 
     // Recherche binaire — `ranges` est trié par `start` au chargement.
     let lo = 0;
@@ -218,8 +324,8 @@ export class VpnDetectionService {
         hi = mid - 1;
       }
     }
-    if (!candidate || target > candidate.end) return false;
-    return isVpnOrg(candidate.org);
+    if (!candidate || target > candidate.end) return null;
+    return isVpnOrg(candidate.org) ? candidate.org : null;
   }
 
   private async ensureLoaded(): Promise<void> {
