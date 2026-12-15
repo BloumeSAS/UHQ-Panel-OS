@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  normalizeVpnCheckProvider, parseVpnCheck, vpnCheckKeySetting, vpnCheckRequest,
+  classifyVpnCheck, normalizeVpnCheckProvider, parseBlockTypes, parseVpnCheck, shouldBlock, vpnCheckKeySetting, vpnCheckRequest, withDefaultTypes,
 } from '../src/modules/proxy-engine/vpn-check-providers.ts';
 
 test('réglage vpnCheckProvider', () => {
@@ -62,4 +62,35 @@ test('réponse IP2Location.io : is_proxy tranche, une erreur ne se met pas en ca
   assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', { ip: '1.2.3.4', country_code: 'US' }), { vpn: null, cache: true });
   assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', { error: { error_code: 10003, error_message: 'Invalid API key.' } }), { vpn: null, cache: false });
   assert.deepEqual(parseVpnCheck('ip2location', '1.2.3.4', null), { vpn: null, cache: false });
+});
+
+test('catégories : proxycheck.io lit le champ type', () => {
+  const r = (type: string) => classifyVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'yes', type } });
+  assert.deepEqual(r('VPN'), ['vpn']);
+  assert.deepEqual(r('TOR'), ['tor']);
+  assert.deepEqual(r('SOCKS5'), ['proxy']);
+  assert.deepEqual(r('Compromised Server'), ['proxy']);
+  assert.deepEqual(r('Hosting'), ['datacenter']);
+  assert.deepEqual(classifyVpnCheck('proxycheck', '1.2.3.4', { status: 'ok', '1.2.3.4': { proxy: 'no', type: 'VPN' } }), []);
+});
+
+test('catégories : VPNDetection et IP2Location (selon l\'offre)', () => {
+  assert.deepEqual(classifyVpnCheck('vpndetection', 'x', { is_vpn: true, is_tor: true }).sort(), ['tor', 'vpn']);
+  // offre gratuite IP2Location : is_proxy seul = proxys ouverts
+  assert.deepEqual(classifyVpnCheck('ip2location', 'x', { is_proxy: true }), ['proxy']);
+  // offre Plus : détail dans l'objet proxy
+  assert.deepEqual(classifyVpnCheck('ip2location', 'x', { is_proxy: true, proxy: { proxy_type: 'VPN', is_vpn: true } }), ['vpn']);
+  assert.deepEqual(classifyVpnCheck('ip2location', 'x', { is_proxy: true, proxy: { proxy_type: 'DCH', is_data_center: true } }), ['datacenter']);
+  assert.deepEqual(classifyVpnCheck('ip2location', 'x', { is_proxy: false }), []);
+});
+
+test('blocage par catégorie', () => {
+  assert.deepEqual([...parseBlockTypes('')].sort(), ['datacenter', 'proxy', 'tor', 'vpn']);
+  assert.deepEqual([...parseBlockTypes('VPN, tor ; nimporte')].sort(), ['tor', 'vpn']);
+  assert.deepEqual(withDefaultTypes([], true), ['vpn', 'proxy']);
+  assert.deepEqual(withDefaultTypes([], false), []);
+  assert.deepEqual(withDefaultTypes(['tor'], true), ['tor']);
+  assert.equal(shouldBlock(['datacenter'], parseBlockTypes('vpn,tor')), false);
+  assert.equal(shouldBlock(['datacenter', 'vpn'], parseBlockTypes('vpn,tor')), true);
+  assert.equal(shouldBlock([], parseBlockTypes('vpn')), false);
 });
