@@ -114,6 +114,16 @@ export const SETTING_DEFS = {
   // (https://vpndetection.io/terms, https://vpndetection.io/privacy).
   vpnBanDurationHours: { def: '24', env: undefined, secret: false },
   vpnCheckProvider: { def: 'proxycheck', env: undefined, secret: false },
+  // Catégories bloquées par l'anti-VPN (liste séparée par des virgules parmi vpn, proxy, tor, datacenter). Défaut = tout (comportement historique).
+  vpnBlockTypes: { def: 'vpn,proxy,tor,datacenter', env: undefined, secret: false },
+  // Couche GRATUITE locale (listes CIDR en arbre radix + MaxMind GeoLite2), utilisable en plus du service choisi ; `vpnCheckProvider=local` = seule couche.
+  vpnLocalLists: { def: 'false', env: undefined, secret: false },
+  maxmindAccountId: { def: '', env: 'MAXMIND_ACCOUNT_ID', secret: false },
+  maxmindLicenseKey: { def: '', env: 'MAXMIND_LICENSE_KEY', secret: true },
+  // Listes de plages personnalisées : une ligne « vpn|https://… » (types : vpn, datacenter, tor, proxy). Vide = listes publiques par défaut.
+  vpnCidrSources: { def: '', env: undefined, secret: false },
+  // Quota des services (JSON {"proxycheck":{"limit":1000,"period":"day"}}, limit 0 = illimité). Vide = limites publiques par défaut du service.
+  vpnCheckQuota: { def: '{}', env: undefined, secret: false },
   vpnCheckApiKey: { def: '', env: undefined, secret: true },
   vpnDetectionApiKey: { def: '', env: undefined, secret: true },
   // IP2Location.io : sans clé, 1 000 requêtes par jour ; une clé gratuite en donne 50 000 par mois.
@@ -157,6 +167,8 @@ export const SETTING_DEFS = {
   vpnMaxTunnels: { def: '100', env: 'VPN_MAX_TUNNELS', secret: false },
   vpnRotateMinutes: { def: '10', env: 'VPN_ROTATE_MINUTES', secret: false },
   vpnRotatePercent: { def: '34', env: 'VPN_ROTATE_PERCENT', secret: false },
+  // sing-box (V2Ray, WireGuard…) : nombre de tunnels par processus (1 = un processus par tunnel). Un processus Go coûte ~25 Mo au repos.
+  vpnShardSize: { def: '50', env: 'VPN_SHARD_SIZE', secret: false },
   vpnSources: { def: '[]', env: undefined, secret: false },
   allowPrivateUpstreams: { def: 'false', env: 'ALLOW_PRIVATE_UPSTREAMS', secret: false },
   // Alertes e-mail/cloche aux propriétaires de comptes (quota 80/100 %, expiration).
