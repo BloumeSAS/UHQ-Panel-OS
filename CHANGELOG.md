@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.29.x
+
+### v2.29.0 — VPN ultra-léger, anti-VPN gratuit, sauvegardes fiabilisées
+- VPN : tunnels V2Ray / WireGuard regroupés dans des processus partagés (500 VPN ≈ 0,6 Go au lieu de ~26 Go), import de VPN par liens GitHub ou fichiers .txt.
+- Anti-VPN : option gratuite « Base locale » (arbre radix CIDR + MaxMind GeoLite2, mise à jour automatique), blocage par catégorie (VPN / proxy / Tor / datacenter), quotas par service.
+- Sauvegardes automatiques : rattrapage des sauvegardes manquées et état affiché.
+- [UHQ Panel OS v2.29.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.29.0)
+
 ## v2.28.x
 
 ### v2.28.0 — IP2Location.io pour l'anti-VPN
