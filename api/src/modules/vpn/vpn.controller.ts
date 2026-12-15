@@ -74,7 +74,7 @@ export class VpnController {
   @Post('import')
   async importManual(@Body() body: { text?: string; pool?: string; country?: string; expiresDays?: number }) {
     const text = String(body?.text ?? '');
-    if (text.length > 400_000) throw new BadRequestException('Texte trop volumineux');
+    if (text.length > 20_000_000) throw new BadRequestException('Texte trop volumineux');
     const r = await this.vpn.importText(text, { pool: body?.pool || null, country: body?.country, expiresDays: body?.expiresDays });
     if (r.parsed === 0) {
       throw new BadRequestException('Aucune configuration reconnue (OpenVPN .ovpn, WireGuard .conf ou liens vless:// vmess:// trojan:// ss:// hy2://)');
