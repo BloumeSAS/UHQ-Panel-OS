@@ -173,7 +173,6 @@ export default function Settings() {
     'vpnCheckApiKey',
     'vpnDetectionApiKey',
     'ip2locationApiKey',
-    'maxmindLicenseKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -629,12 +628,6 @@ export default function Settings() {
 
             <Toggle label={t('avpn.localLists')} hint={t('avpn.localListsHint')} k="vpnLocalLists" form={form} set={set} />
             <Grid>
-              <F label={t('avpn.maxmindId')} hint={t('avpn.maxmindHint')}>
-                <Input value={form.maxmindAccountId ?? ''} onChange={(e) => set('maxmindAccountId', e.target.value)} placeholder="123456" />
-              </F>
-              <F label={t('avpn.maxmindKey')}>
-                <SecretField k="maxmindLicenseKey" form={form} set={set} placeholder="MaxMind license key" />
-              </F>
               <F label={t('avpn.cidrSources')} hint={t('avpn.cidrSourcesHint')}>
                 <textarea value={form.vpnCidrSources ?? ''} onChange={(e) => set('vpnCidrSources', e.target.value)} rows={3} spellCheck={false} className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="vpn|https://raw.githubusercontent.com/…" />
               </F>
