@@ -14,7 +14,7 @@ interface Status {
   local: {
     enabled: boolean; ranges: number;
     lists: { type: string; url: string; entries: number; updatedAt: number | null; error: string | null }[];
-    geolite: { configured: boolean; loaded: boolean; updatedAt: number | null; error: string | null };
+    geolite: { loaded: boolean; updatedAt: number | null; error: string | null };
   };
 }
 interface Verdict {
@@ -142,7 +142,7 @@ export function AntiVpnStatus() {
           </div>
         ))}
         <div className="text-muted-foreground">
-          {t('avpn.geolite')} : {data.local.geolite.loaded ? `${t('avpn.geoliteOk')} · ${t('avpn.updated').replace('{d}', fmt(data.local.geolite.updatedAt, t('avpn.never')))}` : data.local.geolite.configured ? (data.local.geolite.error ?? '…') : t('avpn.geoliteNone')}
+          {t('avpn.geolite')} : {data.local.geolite.loaded ? `${t('avpn.geoliteOk')} · ${t('avpn.updated').replace('{d}', fmt(data.local.geolite.updatedAt, t('avpn.never')))}` : (data.local.geolite.error ?? '…')}
           {data.local.geolite.loaded && data.local.geolite.error && <span className="ml-2 text-amber-600">{data.local.geolite.error}</span>}
         </div>
       </div>
