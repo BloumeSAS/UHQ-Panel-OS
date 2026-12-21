@@ -293,7 +293,7 @@ async function bootstrap() {
   // Documentation Swagger — disponible sur /docs
   const swaggerConfig = new DocumentBuilder()
     .setTitle('UHQ Panel OS API')
-    .setDescription('API du panel (JWT) + API legacy /api/v1 (Basic Auth).')
+    .setDescription('API du panel (JWT) + API publique /api/v1 et /api/v2 (clé API).')
     .setVersion(process.env.npm_package_version ?? '2.0.0')
     .addBearerAuth()
     .addBasicAuth()
