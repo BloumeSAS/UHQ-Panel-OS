@@ -32,6 +32,7 @@ import { accountStatus } from '../../../common/utils/account-status';
 import { AuditService } from '../../audit/audit.service';
 import { ERROR_CATALOG } from '../../proxy-engine/error-catalog';
 import { BYTES_PER_GB } from '../../../common/utils/units';
+import { proxySourceOf, proxySourceWhere } from '../../../common/utils/proxy-source';
 
 /**
  * Pas de @Roles() au niveau classe : les routes en lecture (GET) sont
@@ -252,6 +253,26 @@ export class PanelMonitoringController {
   }
 
   /** Liste filtrable de proxies du pool (pays / protocole / état / pool / page). */
+  /** Compteurs par origine et par catégorie (onglets et pastilles de la page Pool). */
+  @Roles('ADMIN', 'SUPPORT')
+  @Get('proxies/summary')
+  async proxySummary() {
+    const groups = await this.prisma.backendProxy.groupBy({ by: ['pool', 'provider', 'vpnKind', 'isWorking'], _count: { _all: true } });
+    const empty = () => ({ total: 0, working: 0 });
+    const sources = { manual: empty(), scraped: empty(), vpn: empty() };
+    const pools: Record<string, Record<'all' | 'manual' | 'scraped' | 'vpn', { total: number; working: number }>> = {};
+    for (const g of groups) {
+      const n = g._count._all;
+      const src = proxySourceOf(g);
+      const p = (pools[g.pool ?? ''] ??= { all: empty(), manual: empty(), scraped: empty(), vpn: empty() });
+      for (const bucket of [sources[src], p.all, p[src]]) {
+        bucket.total += n;
+        if (g.isWorking) bucket.working += n;
+      }
+    }
+    return { status: 'success', sources, pools };
+  }
+
   @ApiQuery({ name: 'country', required: false, description: 'Code pays à 2 lettres (ex. FR)' })
   @ApiQuery({ name: 'protocol', required: false, enum: ['http', 'socks4', 'socks5'] })
   @ApiQuery({ name: 'working', required: false, type: Boolean })
@@ -267,10 +288,11 @@ export class PanelMonitoringController {
     @Query('pool') pool?: string,
     @Query('limit') limit = '100',
     @Query('page') page = '0',
+    @Query('source') source?: string,
   ) {
     const lim = Math.max(1, Math.min(1000, parseInt(limit, 10) || 100));
     const pg = Math.max(0, parseInt(page, 10) || 0);
-    const where: any = {};
+    const where: any = proxySourceWhere(source);
     if (country) where.country = country.toUpperCase();
     if (protocol) where.protocol = protocol.toLowerCase();
     if (working === 'true') where.isWorking = true;
@@ -307,6 +329,7 @@ export class PanelMonitoringController {
         latency: p.averageLatency,
         url: p.url,
         pool: p.pool,
+        source: proxySourceOf(p),
       })),
     };
   }
@@ -328,8 +351,11 @@ export class PanelMonitoringController {
     @Query('country') country?: string,
     @Query('protocol') protocol?: string,
     @Query('working') working?: string,
+    @Query('pool') pool?: string,
+    @Query('source') source?: string,
   ) {
-    const where: any = {};
+    const where: any = proxySourceWhere(source);
+    if (pool) where.pool = pool;
     if (country) where.country = country.toUpperCase();
     if (protocol) where.protocol = protocol.toLowerCase();
     if (working === 'true') {
