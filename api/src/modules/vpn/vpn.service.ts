@@ -284,8 +284,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
 
   // ───────────────────────────── Capacités ─────────────────────────────
 
-  async capabilities(force = false) {
-    if (!force && this.caps && Date.now() - this.caps.at < 60_000) return this.caps.value;
+  async capabilities(force = false): Promise<Record<string, any>> {
+    if (!force && this.caps) {
+      // Valeur connue rendue tout de suite ; si elle est ancienne, rafraîchie en arrière-plan (la fenêtre VPN n'attend pas).
+      if (Date.now() - this.caps.at >= 60_000) {
+        this.caps.at = Date.now();
+        void this.capabilities(true);
+      }
+      return { ...this.caps.value, maxTunnels: this.settings.getNumber('vpnMaxTunnels') };
+    }
     const which = async (bin: string) => (await run('sh', ['-c', `command -v ${bin}`])).ok;
     const tun = fs.existsSync('/dev/net/tun');
     const [openvpn, singbox] = await Promise.all([which('openvpn'), which('sing-box')]);
@@ -439,7 +446,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   }
 
   async setSources(list: VpnSource[]) {
-    const clean = list.slice(0, 20).map((s) => ({
+    // Une même liste ajoutée plusieurs fois (même adresse, même catégorie) ne doit être synchronisée qu'une fois.
+    const seen = new Set<string>();
+    const unique = list.filter((s) => {
+      const key = s.provider === 'url' ? `url|${String(s.url ?? '').trim()}|${s.pool ?? ''}` : `gate|${[...(s.countries ?? [])].sort().join(',')}|${s.pool ?? ''}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    const clean = unique.slice(0, 20).map((s) => ({
       id: String(s.id || crypto.randomUUID()).slice(0, 40),
       provider: (s.provider === 'url' ? 'url' : 'vpngate') as 'vpngate' | 'url',
       url: s.provider === 'url' ? String(s.url ?? '').slice(0, 2000) : undefined,
