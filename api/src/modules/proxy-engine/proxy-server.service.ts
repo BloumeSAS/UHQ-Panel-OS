@@ -164,6 +164,15 @@ export class ProxyServerService implements OnModuleDestroy {
   }
 
   /** true si on peut journaliser un refus pour cette IP (au plus 1 toutes les 10 s par IP). */
+  /** Un compte bloqué / au quota qui insiste écrivait des dizaines de milliers de lignes : une par minute et par compte suffit. */
+  private shouldLogAccount(key: string): boolean {
+    const now = Date.now();
+    if (now - (this.refusalLogAt.get(key) ?? 0) < 60_000) return false;
+    if (this.refusalLogAt.size > 10_000) this.refusalLogAt.clear();
+    this.refusalLogAt.set(key, now);
+    return true;
+  }
+
   private shouldLogRefusal(ip: string): boolean {
     const now = Date.now();
     const last = this.refusalLogAt.get(ip) ?? 0;
@@ -1707,7 +1716,7 @@ export class ProxyServerService implements OnModuleDestroy {
               where: { id: upstream.id },
               data: { isWorking: false, isBlacklisted: true },
             });
-            void this.notificationService.notifyProxyDead(upstream.url, `Permanent Blacklist: ${msg}`);
+            if (!upstream.url.startsWith('vpn://')) void this.notificationService.notifyProxyDead(upstream.url, `Permanent Blacklist: ${msg}`);
           } else {
             // Retiré du cache mémoire tout de suite (comme le cas permanent) :
             // avant, il y restait jusqu'au refresh 30 s et continuait d'être
@@ -1718,7 +1727,7 @@ export class ProxyServerService implements OnModuleDestroy {
               where: { id: upstream.id },
               data: { isWorking: false },
             });
-            void this.notificationService.notifyProxyDead(upstream.url, `Tunnel request failed: ${msg}`);
+            if (!upstream.url.startsWith('vpn://')) void this.notificationService.notifyProxyDead(upstream.url, `Tunnel request failed: ${msg}`);
           }
         } catch (dbErr) {
           this.logger.error(`DB update failed for ${upstream.url}: ${dbErr}`);
@@ -1744,16 +1753,16 @@ export class ProxyServerService implements OnModuleDestroy {
 
   private checkUserEligible(user: any, clientIp: string, username: string): boolean {
     if (user.isBlocked) {
-      this.logger.warn(`Blocked user ${username} attempted connection.`);
+      if (this.shouldLogAccount(`acc:blocked:${username}`)) this.logger.warn(`Blocked user ${username} attempted connection.`);
       return false;
     }
     if (user.expiresAt && new Date(user.expiresAt) < new Date()) {
-      this.logger.warn(`Expired sub-user ${username} attempted connection.`);
+      if (this.shouldLogAccount(`acc:expired:${username}`)) this.logger.warn(`Expired sub-user ${username} attempted connection.`);
       return false;
     }
     // usedGb (patché après chaque flush) + octets pas encore écrits en base.
     if (this.isOverQuota(user)) {
-      this.logger.warn(
+      if (this.shouldLogAccount(`acc:quota:${username}`)) this.logger.warn(
         `User ${username} blocked: data limit (${(this.consumedBytes(user) / ProxyServerService.GiB).toFixed(3)}/${user.totalGb} GB)`,
       );
       return false;
