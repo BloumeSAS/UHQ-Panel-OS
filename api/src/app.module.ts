@@ -32,6 +32,7 @@ import { VpnModule } from './modules/vpn/vpn.module';
 import { CheckerModule } from './modules/checker/checker.module';
 import { ScraperModule } from './modules/scraper/scraper.module';
 import { V1ApiModule } from './modules/legacy-api/v1.module';
+import { V2ApiModule } from './modules/legacy-api-v2/v2.module';
 import { MailModule } from './modules/mail/mail.module';
 import { BackupModule } from './modules/backup/backup.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -91,6 +92,7 @@ export function resolveWebDist(): string {
     MeModule,
     AboutModule,
     V1ApiModule,
+    V2ApiModule,
     ProxyPoolsModule,
     RetryRulesModule,
     BannedIpsModule,
