@@ -118,8 +118,6 @@ export const SETTING_DEFS = {
   vpnBlockTypes: { def: 'vpn,proxy,tor,datacenter', env: undefined, secret: false },
   // Couche GRATUITE locale (listes CIDR en arbre radix + MaxMind GeoLite2), utilisable en plus du service choisi ; `vpnCheckProvider=local` = seule couche.
   vpnLocalLists: { def: 'false', env: undefined, secret: false },
-  maxmindAccountId: { def: '', env: 'MAXMIND_ACCOUNT_ID', secret: false },
-  maxmindLicenseKey: { def: '', env: 'MAXMIND_LICENSE_KEY', secret: true },
   // Listes de plages personnalisées : une ligne « vpn|https://… » (types : vpn, datacenter, tor, proxy). Vide = listes publiques par défaut.
   vpnCidrSources: { def: '', env: undefined, secret: false },
   // Quota des services (JSON {"proxycheck":{"limit":1000,"period":"day"}}, limit 0 = illimité). Vide = limites publiques par défaut du service.
