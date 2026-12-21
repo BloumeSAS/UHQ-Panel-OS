@@ -47,6 +47,7 @@ interface Shard {
   file: string;
   members: Set<string>;
   alive: boolean;
+  bootedAt: number;
 }
 
 export interface VpnSource {
@@ -133,6 +134,16 @@ const HELPER = '/usr/local/bin/uhq-vpn-helper';
 const PROBE_EXTRA = 4;
 /** Processus sing-box partagés démarrés en même temps au plus. */
 const MAX_SHARD_STARTS = 3;
+/** Essais de connexion (sondes) simultanés, tous processus confondus : un serveur mort ne coûte qu'une place pendant PROBE_START_MS. */
+const PROBE_CONCURRENCY = 150;
+const PROBE_START_MS = 8000;
+/** Tunnels en cours d'essai au plus. */
+const MAX_STARTING = 600;
+/** Santé : chaque tunnel actif est revérifié toutes les HEALTH_EVERY_MS, HEALTH_CONCURRENCY à la fois, sans bloquer les démarrages. */
+const HEALTH_EVERY_MS = 120_000;
+const HEALTH_CONCURRENCY = 50;
+/** Ancien processus gardé après regroupement, le temps que les connexions en cours se terminent. */
+const DRAIN_MS = 60_000;
 /** Échecs consécutifs inexpliqués d'un processus partagé avant de revenir (temporairement) à un processus par tunnel. */
 const SHARD_FAIL_LIMIT = 3;
 /** En mode de repli, tunnels sing-box individuels actifs au plus (un processus chacun ≈ 50 Mo). */
@@ -236,6 +247,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private shardsDisabledUntil = 0;
   private shardStarts = 0;
   private shardFailStreak = 0;
+  private probes = 0;
+  private readonly probeQueue: (() => void)[] = [];
+  private healthBusy = false;
+  private compacting = false;
+  private readonly draining = new Set<Shard>();
+  private exitShares: { at: number; map: Map<string, number> } = { at: 0, map: new Map() };
   private timer?: NodeJS.Timeout;
   private syncTimer?: NodeJS.Timeout;
   private busy = false;
@@ -262,7 +279,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     if (this.timer) clearInterval(this.timer);
     if (this.syncTimer) clearInterval(this.syncTimer);
     await Promise.all([...this.tunnels.keys()].map((id) => this.stop(id)));
-    for (const sh of [...this.shards.values()]) this.killShard(sh);
+    for (const sh of [...this.shards.values(), ...this.draining]) this.killShard(sh);
   }
 
   // ───────────────────────────── Capacités ─────────────────────────────
@@ -289,6 +306,42 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   endpointFor(id: string): { host: string; port: number } | null {
     const t = this.tunnels.get(id);
     return t && t.state === 'up' && t.port ? { host: '127.0.0.1', port: t.port } : null;
+  }
+
+  /** IP de sortie d'un tunnel actif (le moteur fait tourner les IP, pas seulement les configurations). */
+  exitIpOf(id: string): string | undefined {
+    const t = this.tunnels.get(id);
+    return t?.state === 'up' ? t.exitIp : undefined;
+  }
+
+  /** Nombre de tunnels actifs qui sortent par cette IP (recalculé toutes les 5 s au plus). */
+  exitShare(ip: string): number {
+    if (Date.now() - this.exitShares.at > 5000) {
+      const map = new Map<string, number>();
+      for (const t of this.tunnels.values()) if (t.state === 'up' && t.exitIp) map.set(t.exitIp, (map.get(t.exitIp) ?? 0) + 1);
+      this.exitShares = { at: Date.now(), map };
+    }
+    return this.exitShares.map.get(ip) || 1;
+  }
+
+  /** Résumé pour le panel : compteurs + un échantillon (des dizaines de milliers de lignes figeaient la fenêtre). */
+  summary(limit = 100) {
+    let up = 0, starting = 0, total = 0;
+    const exits = new Set<string>();
+    const shown: Record<'up' | 'starting' | 'other', Tunnel[]> = { up: [], starting: [], other: [] };
+    for (const t of this.tunnels.values()) {
+      total += 1;
+      if (t.state === 'up') {
+        up += 1;
+        if (t.exitIp) exits.add(t.exitIp);
+      } else if (t.state === 'starting') starting += 1;
+      const k = t.state === 'up' || t.state === 'starting' ? t.state : 'other';
+      if (shown[k].length < limit) shown[k].push(t);
+    }
+    const tunnels = [...shown.up, ...shown.starting, ...shown.other].slice(0, limit).map((t) => ({
+      id: t.id, kind: t.kind, state: t.state, error: t.error, exitIp: t.exitIp, latencyMs: t.latencyMs, startedAt: t.startedAt, fails: t.fails,
+    }));
+    return { counts: { up, starting, total, exitIps: exits.size }, tunnels };
   }
 
   states() {
@@ -508,10 +561,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
-    // Santé des tunnels actifs.
-    for (const t of this.tunnels.values()) {
-      if (t.state === 'up' && (!t.lastCheck || Date.now() - t.lastCheck > 60_000)) await this.health(t, byId.get(t.id)?.country ?? null);
-    }
+    // Santé des tunnels actifs : en tâche de fond (vérifiés un par un, 2 000 tunnels bloquaient tout démarrage pendant des heures).
+    void this.checkHealth(byId);
+    void this.compact().catch((e) => this.logger.warn(`Regroupement VPN : ${(e as Error).message}`));
 
     const active = () => [...this.tunnels.values()].filter((t) => t.state === 'up' || t.state === 'starting');
     const eligible = () =>
@@ -549,14 +601,16 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const starting = active().length - up;
     const full = up >= max;
     // Plein : on continue seulement à DÉCOUVRIR des vivants (jamais essayés) avec la marge d'essais ; sinon on remplit les emplacements libres.
-    const probeBudget = (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting;
+    const probeBudget = Math.min(MAX_STARTING - starting, (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting);
     // Démarrages par passage (15 s) : proportionnels au plafond (500 tunnels → 40 par passage), sinon des centaines de VPN mettent des heures à démarrer.
     const shardMode = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1))) > 1 && Date.now() >= this.shardsDisabledUntil;
     const perTick = Math.max(12, Math.min(80, Math.ceil(max / 12)));
     // Processus partagés : on démarre des processus PLEINS (un processus Go coûte ~50 Mo de base, que le lot soit petit ou grand),
     // et au plus MAX_SHARD_STARTS à la fois (sinon des dizaines de démarrages simultanés dépassent le délai et saturent le CPU).
+    const size = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
+    // Pas de petit processus tant que des essais sont en cours : on attend d'avoir de la place pour un lot plein.
     const free = shardMode
-      ? this.shardStarts >= MAX_SHARD_STARTS ? 0 : Math.min(probeBudget, Math.max(perTick, Math.min(100, Math.round(this.settings.getNumber('vpnShardSize'))) * (MAX_SHARD_STARTS - this.shardStarts)))
+      ? this.shardStarts >= MAX_SHARD_STARTS || (probeBudget < size && starting > 0) ? 0 : Math.min(probeBudget, size * (MAX_SHARD_STARTS - this.shardStarts))
       : Math.min(probeBudget, perTick);
     if (free > 0 && max > 0) {
       const picks = eligible()
@@ -624,6 +678,37 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         },
       })
       .catch(() => undefined);
+  }
+
+  private async checkHealth(byId: Map<string, { country: string | null }>) {
+    if (this.healthBusy) return;
+    this.healthBusy = true;
+    try {
+      const due = [...this.tunnels.values()].filter((t) => t.state === 'up' && Date.now() - (t.lastCheck ?? 0) > HEALTH_EVERY_MS);
+      let next = 0;
+      const worker = async () => {
+        while (next < due.length) {
+          const t = due[next++];
+          if (t.state === 'up') await this.health(t, byId.get(t.id)?.country ?? null);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(HEALTH_CONCURRENCY, due.length) }, worker));
+    } finally {
+      this.healthBusy = false;
+    }
+  }
+
+  /** Sonde de démarrage, avec un plafond global d'essais simultanés. */
+  private async startProbe(port: number) {
+    if (this.probes >= PROBE_CONCURRENCY) await new Promise<void>((r) => this.probeQueue.push(r));
+    else this.probes += 1;
+    try {
+      return await probeThroughSocks(port, PROBE_START_MS);
+    } finally {
+      const next = this.probeQueue.shift();
+      if (next) next();
+      else this.probes -= 1;
+    }
   }
 
   private async health(t: Tunnel, rowCountry: string | null) {
@@ -738,6 +823,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private failMember(t: Tunnel, msg: string, hard = false) {
     t.fails += 1;
     t.error = msg.slice(0, 200);
+    t.log = [];
     t.state = 'error';
     t.port = undefined;
     t.nextTryAt = Date.now() + (hard ? 24 * 3600_000 : Math.min(15 * 60_000, 60_000 * 2 ** Math.min(t.fails, 4)));
@@ -751,14 +837,22 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    */
   private async startShard(batch: { t: Tunnel; country: string | null }[], max: number) {
     this.shardStarts += 1;
-    try {
-      await this.startShardInner(batch, max);
-    } finally {
+    let booted = false;
+    // La place de démarrage est rendue dès que le processus écoute : les sondes (lentes sur les serveurs morts) ne bloquent pas le lot suivant.
+    const ready = () => {
+      if (booted) return;
+      booted = true;
       this.shardStarts -= 1;
+      setTimeout(() => void this.tick(), 200).unref();
+    };
+    try {
+      await this.startShardInner(batch, max, ready);
+    } finally {
+      if (!booted) this.shardStarts -= 1;
     }
   }
 
-  private async startShardInner(batch: { t: Tunnel; country: string | null }[], max: number) {
+  private async startShardInner(batch: { t: Tunnel; country: string | null }[], max: number, ready: () => void) {
     let members = batch.filter((m) => {
       m.t.log = [];
       try {
@@ -770,77 +864,23 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       }
     });
     for (let attempt = 0; attempt < 3 && members.length > 0; attempt++) {
-      const id = crypto.randomUUID();
-      const file = path.join(this.dir, `shard-${id}.json`);
-      let proc: ChildProcess | undefined;
       const log: string[] = [];
       try {
-        const ports = await this.freePorts(members.length);
-        const items = members.map((m, i) => ({ id: m.t.id, kind: m.t.kind, config: m.t.config, port: ports[i] }));
-        fs.writeFileSync(file, JSON.stringify(singBoxShardConfig(items)), { mode: 0o600 });
-        // Go : ramasse-miettes plus agressif et plafond souple de mémoire proportionnel au nombre de tunnels.
-        const memMiB = 48 + members.length * 6;
-        proc = spawn('sing-box', ['run', '-c', file], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GOGC: '40', GOMEMLIMIT: `${memMiB}MiB` } });
-        const push = (d: Buffer) => {
-          for (const l of d.toString('utf8').split('\n')) if (l.trim()) log.push(l.trim().slice(0, 300));
-          if (log.length > 60) log.splice(0, log.length - 60);
-        };
-        proc.stdout?.on('data', push);
-        proc.stderr?.on('data', push);
-        const deadline = Date.now() + 30_000;
-        const opened = new Set<number>();
-        while (opened.size < members.length) {
-          if (proc.exitCode !== null) throw new Error(log.slice(-1)[0] || 'sing-box arrêté');
-          if (Date.now() > deadline) throw new Error('sing-box : ports non ouverts');
-          await Promise.all(
-            ports.map(async (p) => {
-              if (!opened.has(p) && (await this.portOpen(p))) opened.add(p);
-            }),
-          );
-          if (opened.size < members.length) await new Promise((r) => setTimeout(r, 300));
-        }
-        const sh: Shard = { id, proc, file, members: new Set(members.map((m) => m.t.id)), alive: true };
-        this.shards.set(id, sh);
-        proc.on('exit', () => {
-          if (!sh.alive) return;
-          sh.alive = false;
-          this.shards.delete(id);
-          for (const mid of sh.members) {
-            const t = this.tunnels.get(mid);
-            if (t && t.shard === sh) {
-              t.shard = undefined;
-              t.port = undefined;
-              if (t.state === 'up') {
-                t.state = 'down';
-                t.error = 'sing-box arrêté';
-                void this.mark(t.id, false);
-              }
-            }
-          }
-          fs.rm(file, { force: true }, () => undefined);
-        });
+        const { sh, ports } = await this.bootShard(members.map((m) => m.t), log);
         members.forEach((m, i) => {
           m.t.shard = sh;
           m.t.port = ports[i];
           m.t.startedAt = Date.now();
         });
-        // Sonde de chaque tunnel (10 à la fois) : seuls ceux qui répondent deviennent actifs.
-        let next = 0;
-        const worker = async () => {
-          while (next < members.length) {
-            const m = members[next++];
-            await this.finishMember(m.t, m.country, max);
-          }
-        };
-        await Promise.all(Array.from({ length: Math.min(10, members.length) }, worker));
+        ready();
+        // Sonde de chaque tunnel (plafond global PROBE_CONCURRENCY) : seuls ceux qui répondent deviennent actifs.
+        await Promise.all(members.map((m) => this.finishMember(m.t, m.country, max)));
         if (![...sh.members].some((mid) => this.tunnels.get(mid)?.state === 'up' || this.tunnels.get(mid)?.state === 'starting')) this.killShard(sh);
         this.shardFailStreak = 0;
         const again = setTimeout(() => void this.tick(), 1000);
         again.unref();
         return;
       } catch (e) {
-        if (proc && proc.exitCode === null) proc.kill('SIGKILL');
-        fs.rm(file, { force: true }, () => undefined);
         // Port local pris entre sa réservation et le démarrage (autre connexion sortante) : on retente aussitôt avec d'autres ports.
         if (/address already in use/i.test(log.join('\n')) && attempt < 2) continue;
         const faulty = shardFaultyIndexes(log.join('\n'), members.length);
@@ -871,10 +911,118 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Lance un processus sing-box portant ces tunnels et attend l'ouverture de tous les ports. `log` reçoit sa sortie. */
+  private async bootShard(tunnels: Tunnel[], log: string[]): Promise<{ sh: Shard; ports: number[] }> {
+    const id = crypto.randomUUID();
+    const file = path.join(this.dir, `shard-${id}.json`);
+    let proc: ChildProcess | undefined;
+    try {
+      const ports = await this.freePorts(tunnels.length);
+      const items = tunnels.map((t, i) => ({ id: t.id, kind: t.kind, config: t.config, port: ports[i] }));
+      fs.writeFileSync(file, JSON.stringify(singBoxShardConfig(items)), { mode: 0o600 });
+      // Go : ramasse-miettes plus agressif et plafond souple de mémoire proportionnel au nombre de tunnels.
+      const memMiB = 48 + tunnels.length * 6;
+      proc = spawn('sing-box', ['run', '-c', file], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GOGC: '40', GOMEMLIMIT: `${memMiB}MiB` } });
+      const push = (d: Buffer) => {
+        for (const l of d.toString('utf8').split('\n')) if (l.trim()) log.push(l.trim().slice(0, 300));
+        if (log.length > 60) log.splice(0, log.length - 60);
+      };
+      proc.stdout?.on('data', push);
+      proc.stderr?.on('data', push);
+      const deadline = Date.now() + 30_000;
+      const opened = new Set<number>();
+      while (opened.size < tunnels.length) {
+        if (proc.exitCode !== null) throw new Error(log.slice(-1)[0] || 'sing-box arrêté');
+        if (Date.now() > deadline) throw new Error('sing-box : ports non ouverts');
+        await Promise.all(
+          ports.map(async (p) => {
+            if (!opened.has(p) && (await this.portOpen(p))) opened.add(p);
+          }),
+        );
+        if (opened.size < tunnels.length) await new Promise((r) => setTimeout(r, 300));
+      }
+      const sh: Shard = { id, proc, file, members: new Set(tunnels.map((t) => t.id)), alive: true, bootedAt: Date.now() };
+      this.shards.set(id, sh);
+      proc.on('exit', () => {
+        this.draining.delete(sh);
+        if (!sh.alive) return;
+        sh.alive = false;
+        this.shards.delete(id);
+        for (const mid of sh.members) {
+          const t = this.tunnels.get(mid);
+          if (t && t.shard === sh) {
+            t.shard = undefined;
+            t.port = undefined;
+            if (t.state === 'up') {
+              t.state = 'down';
+              t.error = 'sing-box arrêté';
+              void this.mark(t.id, false);
+            }
+          }
+        }
+        fs.rm(file, { force: true }, () => undefined);
+      });
+      return { sh, ports };
+    } catch (e) {
+      if (proc && proc.exitCode === null) proc.kill('SIGKILL');
+      fs.rm(file, { force: true }, () => undefined);
+      throw e;
+    }
+  }
+
+  /**
+   * Regroupement : quand beaucoup de configurations sont mortes (ou après des rotations), les processus restent presque vides et chacun coûte
+   * ~55 Mo. Les survivants de plusieurs processus clairsemés sont repris dans un seul ; l'ancien n'est arrêté qu'après DRAIN_MS.
+   */
+  private async compact() {
+    const size = Math.min(100, Math.round(this.settings.getNumber('vpnShardSize') || 1));
+    if (this.compacting || size < 2) return;
+    const live = (sh: Shard) => [...sh.members].map((id) => this.tunnels.get(id)).filter((t): t is Tunnel => !!t && t.shard === sh && t.state === 'up');
+    const sparse = [...this.shards.values()]
+      .filter((sh) => Date.now() - sh.bootedAt > 10_000 && ![...sh.members].some((id) => this.tunnels.get(id)?.state === 'starting'))
+      .map((sh) => ({ sh, up: live(sh) }))
+      .filter((x) => x.up.length < size * 0.7)
+      .sort((a, b) => b.up.length - a.up.length);
+    // Rangement « au plus juste » : autant de processus pleins que possible en un passage.
+    const groups: { shards: Shard[]; tunnels: Tunnel[] }[] = [];
+    for (const x of sparse) {
+      const g = groups.find((y) => y.tunnels.length + x.up.length <= size);
+      if (g) {
+        g.shards.push(x.sh);
+        g.tunnels.push(...x.up);
+      } else groups.push({ shards: [x.sh], tunnels: [...x.up] });
+    }
+    const todo = groups.filter((g) => g.shards.length > 1 && g.tunnels.length > 0);
+    if (todo.length === 0) return;
+    this.compacting = true;
+    try {
+      for (const g of todo) {
+        // Tunnels actifs : leur configuration est encore en mémoire (seul stop() la vide).
+        const moving = g.tunnels.filter((t) => t.state === 'up' && !!t.shard && g.shards.includes(t.shard));
+        if (moving.length === 0) continue;
+        const { sh, ports } = await this.bootShard(moving, []);
+        moving.forEach((t, i) => {
+          if (t.state === 'up' && t.shard && g.shards.includes(t.shard)) {
+            t.shard = sh;
+            t.port = ports[i];
+          } else sh.members.delete(t.id);
+        });
+        for (const old of g.shards) {
+          this.shards.delete(old.id);
+          this.draining.add(old);
+          setTimeout(() => this.killShard(old), DRAIN_MS).unref();
+        }
+        this.logger.log(`Regroupement VPN : ${g.shards.length} processus clairsemés → 1 (${moving.length} tunnels).`);
+      }
+    } finally {
+      this.compacting = false;
+    }
+  }
+
   /** Sonde un membre d'un processus partagé et l'active (ou le marque en échec). */
   private async finishMember(t: Tunnel, rowCountry: string | null, max: number) {
     try {
-      const r = await probeThroughSocks(t.port!);
+      const r = await this.startProbe(t.port!);
       t.exitIp = r.ip;
       t.latencyMs = r.ms;
       t.state = 'up';
