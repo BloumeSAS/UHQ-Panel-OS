@@ -4,6 +4,7 @@ require('reflect-metadata');
 const fs = require('fs'), net = require('net'), http = require('http'), cp = require('child_process');
 const N = Number(process.env.N || 250), SHARD = String(process.env.SHARD || '1'), TIMEOUT = Number(process.env.TIMEOUT || 600);
 const BASE = 21000;
+const DEAD = Number(process.env.DEAD || 0); // part de VPN morts (serveur muet), ex. 0.9
 const { VpnService } = require('/app/dist/modules/vpn/vpn.service');
 
 // --- faux "internet" : serveur HTTP qui joue ip-api.com (port 80, via /etc/hosts) et une cible /echo
@@ -20,6 +21,7 @@ for (let i = 0; i < N; i++) {
   const cred = Buffer.from('aes-128-gcm:pw' + i).toString('base64');
   rows.push({ id: 'id' + String(i).padStart(4, '0'), vpnKind: 'link', country: 'FR', isWorking: false, failCount: 0, successCount: 0, lastChecked: null, archived: false, isBlacklisted: false, protocol: 'ss', vpnConfig: `ss://${cred}@127.0.0.1:${BASE + i}#t${i}` });
 }
+if (DEAD > 0) for (let i = 0; i < N; i++) if ((i % 100) < DEAD * 100) { const r = rows[i]; const c = Buffer.from('aes-128-gcm:pw' + i).toString('base64'); r.vpnConfig = `ss://${c}@10.255.255.1:${BASE + i}#dead`; }
 const prisma = { backendProxy: {
   deleteMany: async () => ({ count: 0 }), updateMany: async () => ({ count: 0 }), delete: async () => ({}), createMany: async () => ({ count: 0 }),
   findMany: async (a) => { const w = (a && a.where) || {}; if (w.id && w.id.in) return rows.filter((r) => w.id.in.includes(r.id)); if (w.protocol) return []; return rows; },
@@ -53,7 +55,7 @@ function socksFetch(port, host, dport, path) {
     await svc.tick();
     const st = svc.states(); const up = st.filter((x) => x.state === 'up').length;
     if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`t=${Math.round((Date.now() - t0) / 1000)}s up=${up}/${N} starting=${st.filter((x) => x.state === 'starting').length} error=${st.filter((x) => x.state === 'error').length} sing-box RSS(total incl. farm)=${rss('sing-box').mb}MB procs=${rss('sing-box').n}`); }
-    if (up >= N || (Date.now() - t0) / 1000 > TIMEOUT) break;
+    if (up >= Math.round(N * (1 - DEAD)) || (Date.now() - t0) / 1000 > TIMEOUT) break;
     await sleep(500);
   }
   if (process.env.SOAK) {
