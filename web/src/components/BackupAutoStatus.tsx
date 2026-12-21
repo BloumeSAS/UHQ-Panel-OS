@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 
 interface AutoStatus {
   enabled: boolean; cron: string; nextRun: string | null; running: boolean;
-  last: { at: number; ok: boolean; error?: string; failedAt?: number } | null;
+  last: { at: number; ok: boolean; error?: string; failedAt?: number; baseline?: boolean } | null;
 }
 
 /** État de la sauvegarde AUTOMATIQUE : prochaine exécution, dernière réussite, dernier échec (persisté côté serveur). */
@@ -18,7 +18,7 @@ export function BackupAutoStatus() {
   });
   if (!data) return null;
   const fmt = (v: string | number) => new Date(v).toLocaleString();
-  const lastOk = data.last?.at ? fmt(data.last.at) : t('backup.auto.never');
+  const lastOk = data.last?.at && !data.last.baseline ? fmt(data.last.at) : t('backup.auto.never');
   const failed = data.last && !data.last.ok && data.last.error;
   return (
     <div className="rounded-lg border bg-muted/20 px-4 py-3 text-xs space-y-0.5">
