@@ -23,6 +23,8 @@ import { Upload } from '@aws-sdk/lib-storage';
 import { TrafficService } from '../traffic/traffic.service';
 
 /** Nombre de lignes lues par page pour les grosses tables (pagination cursor). */
+/** Sans aucune donnée acceptée par la destination pendant ce délai, la sauvegarde est abandonnée. */
+const BACKUP_STALL_MS = 10 * 60_000;
 const BACKUP_PAGE_SIZE = 5000;
 
 // Fenêtre "calme" attendue avant une sauvegarde AUTOMATIQUE (planifiée) —
@@ -443,6 +445,20 @@ export class BackupService implements OnModuleInit {
       throw err;
     });
 
+    // Sans limite, un envoi figé (réseau, stockage) laissait la sauvegarde « en cours » à vie : toutes les suivantes étaient sautées.
+    let lastProgress = Date.now();
+    const progress = () => (lastProgress = Date.now());
+    stream.on('drain', progress);
+    let abort: (() => void) | null = null;
+    let stalled: NodeJS.Timeout | undefined;
+    const stall = new Promise<never>((_, reject) => {
+      stalled = setInterval(() => {
+        if (Date.now() - lastProgress < BACKUP_STALL_MS) return;
+        reject(new Error(`no progress for ${BACKUP_STALL_MS / 60_000} minutes, backup aborted`));
+      }, 30_000);
+    });
+    let partial: string | null = null;
+
     try {
       if (storageType === 's3') {
         const bucket = this.settings.get('backupS3Bucket');
@@ -459,7 +475,9 @@ export class BackupService implements OnModuleInit {
           partSize: 16 * 1024 * 1024,
           queueSize: 4,
         });
-        await Promise.all([upload.done(), producer]);
+        upload.on('httpUploadProgress', progress);
+        abort = () => void upload.abort().catch(() => {});
+        await Promise.race([Promise.all([upload.done(), producer]), stall]);
         this.logger.log(`Successfully uploaded backup to S3: ${filename}`);
       } else {
         // Local persistence (Coolify-compatible volume storage)
@@ -469,26 +487,44 @@ export class BackupService implements OnModuleInit {
           fs.mkdirSync(targetDir, { recursive: true });
         }
         const filePath = path.join(targetDir, filename);
+        // Écrit à côté puis renommé : un fichier tronqué (disque plein, arrêt) n'est jamais pris pour une sauvegarde.
+        partial = `${filePath}.part`;
         this.logger.log(`Writing local database backup to ${filePath}...`);
-        const fileStream = fs.createWriteStream(filePath);
-        await Promise.all([pipeline(stream, fileStream), producer]);
+        const fileStream = fs.createWriteStream(partial);
+        await Promise.race([Promise.all([pipeline(stream, fileStream), producer]), stall]);
+        fs.renameSync(partial, filePath);
         this.logger.log(`Successfully saved local backup: ${filePath}`);
       }
     } catch (err: any) {
+      abort?.();
+      stream.destroy();
+      if (partial) fs.rmSync(partial, { force: true });
       this.logger.error(
         `Backup write failed (destination: ${storageType}, ${filename}) after ${Date.now() - startedAt}ms: ${err?.message ?? err}`,
       );
       throw err;
+    } finally {
+      clearInterval(stalled);
     }
 
     this.logger.log(`Backup completed in ${Date.now() - startedAt}ms: ${filename} (${storageType}).`);
     return filename;
   }
 
-  /** Écrit un chunk dans le flux, en respectant le backpressure (`drain`). */
+  /** Écrit un chunk dans le flux, en respectant le backpressure (`drain`). Échoue si le flux est fermé entre-temps. */
   private writeChunk(stream: PassThrough, chunk: string): Promise<void> {
+    if (stream.destroyed) return Promise.reject(new Error('backup stream closed'));
     if (stream.write(chunk)) return Promise.resolve();
-    return new Promise((resolve) => stream.once('drain', () => resolve()));
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        stream.off('drain', done);
+        stream.off('close', done);
+        if (stream.destroyed) reject(new Error('backup stream closed'));
+        else resolve();
+      };
+      stream.once('drain', done);
+      stream.once('close', done);
+    });
   }
 
   /**
