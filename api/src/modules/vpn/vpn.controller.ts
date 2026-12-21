@@ -18,7 +18,7 @@ export class VpnController {
 
   @Get('status')
   async status(@Query('refresh') refresh?: string) {
-    return { status: 'success', capabilities: await this.vpn.capabilities(refresh === '1'), tunnels: this.vpn.states(), sources: this.vpn.getSources() };
+    return { status: 'success', capabilities: await this.vpn.capabilities(refresh === '1'), ...this.vpn.summary(), sources: this.vpn.getSources() };
   }
 
   @Get('vpngate/countries')
