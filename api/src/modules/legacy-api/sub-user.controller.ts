@@ -110,6 +110,9 @@ export class SubUserController {
       const owner = await this.prisma.panelUser.findUnique({ where: { id: dto.owner_id }, select: { id: true } });
       if (!owner) throw new HttpException('owner_id inconnu', HttpStatus.BAD_REQUEST);
     }
+    if (await this.prisma.userProxy.findUnique({ where: { username }, select: { id: true } })) {
+      throw new HttpException('Username already taken', HttpStatus.BAD_REQUEST);
+    }
     try {
       const user = await this.prisma.userProxy.create({
         data: {
