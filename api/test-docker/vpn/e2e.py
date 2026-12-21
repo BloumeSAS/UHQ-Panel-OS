@@ -22,7 +22,7 @@ print('maxTunnels', call('PUT', '/api/panel/vpn/settings', {'maxTunnels': N}, to
 t0 = time.time()
 while time.time() - t0 < 240:
     st = call('GET', '/api/panel/vpn/status', token=token)
-    up = sum(1 for x in st.get('tunnels', []) if x['state'] == 'up'); tot = len(st.get('tunnels', []))
+    up = st.get('counts', {}).get('up', 0); tot = st.get('counts', {}).get('total', 0)
     print('t=%ds up=%d tunnels=%d caps=%s' % (time.time() - t0, up, tot, {k: v for k, v in st.get('capabilities', {}).items() if k in ('singbox', 'openvpn')}))
     if up >= N: break
     time.sleep(10)
