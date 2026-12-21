@@ -1,9 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
-import * as tar from 'tar';
 import { AsnResponse, Reader } from 'mmdb-lib';
 import { SettingsService } from '../../config/settings.service';
 import { fetchPublicText } from '../vpn/vpn.service';
@@ -18,7 +16,12 @@ export const DEFAULT_LISTS: { type: IntelType; url: string }[] = [
 
 const REFRESH_AFTER_MS = 24 * 3600_000;
 const CHECK_EVERY_MS = 30 * 60_000;
-const MAXMIND_URL = 'https://download.maxmind.com/geoip/databases/GeoLite2-ASN/download?suffix=tar.gz';
+const GEOLITE_AFTER_MS = 7 * 86_400_000;
+const GEOLITE_MIRRORS = [
+  'https://github.com/P3TERX/GeoLite.mmdb/raw/download/GeoLite2-ASN.mmdb',
+  'https://cdn.jsdelivr.net/gh/P3TERX/GeoLite.mmdb@download/GeoLite2-ASN.mmdb',
+  'https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-ASN.mmdb',
+];
 const MAX_DB_BYTES = 120_000_000;
 
 interface ListMeta {
@@ -55,7 +58,7 @@ export function classifyOrg(org: string): IntelType[] {
 /**
  * Détection GRATUITE et locale (aucune requête par IP, aucune IP cliente envoyée à un tiers) :
  *  - listes de plages CIDR (VPN, hébergeurs, Tor) chargées dans un arbre radix binaire en mémoire ;
- *  - MaxMind GeoLite2-ASN (compte gratuit : identifiant + clé de licence) lu en mémoire, organisation → catégorie.
+ *  - base GeoLite2-ASN (téléchargée automatiquement, sans compte) lue en mémoire, organisation → catégorie.
  * Les données sont écrites dans `DATA_DIR/antivpn` : elles survivent aux redémarrages (chargées au démarrage, même hors ligne) et sont
  * rafraîchies automatiquement toutes les 24 h.
  */
@@ -91,10 +94,6 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
   /** Couche locale utilisée ? (service « local » choisi, ou option « listes locales » cochée). */
   enabled(): boolean {
     return this.settings.get('vpnCheckProvider') === 'local' || this.settings.getBool('vpnLocalLists');
-  }
-
-  geoliteConfigured(): boolean {
-    return !!this.settings.get('maxmindAccountId').trim() && !!this.settings.get('maxmindLicenseKey').trim();
   }
 
   /** Listes actives : celles par défaut, ou la liste personnalisée du réglage `vpnCidrSources` (une ligne « type|https://… »). */
@@ -204,7 +203,7 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
         this.rebuild();
         this.logger.log(`Listes anti-VPN rafraîchies : ${this.index.ranges} plages (${this.index.nodes} nœuds).`);
       }
-      if (this.geoliteConfigured()) await this.refreshGeolite(force);
+      await this.refreshGeolite(force);
       this.saveMeta();
     } catch (e) {
       this.logger.warn(`Rafraîchissement anti-VPN : ${(e as Error).message}`);
@@ -213,42 +212,36 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Base ASN GeoLite2, téléchargée sans compte depuis un miroir public (même méthode que BloumeID), renouvelée tous les 7 jours. */
   private async refreshGeolite(force: boolean) {
     const g = (this.meta.geolite ??= {});
     const now = Date.now();
-    if (!force && g.updatedAt && now - g.updatedAt < REFRESH_AFTER_MS) return;
-    // Après un échec : pas plus d'un essai par heure (identifiants faux = pas de martèlement du service).
+    if (!force && g.updatedAt && now - g.updatedAt < GEOLITE_AFTER_MS) return;
+    // Après un échec : pas plus d'un essai par heure.
     if (!force && g.lastTryAt && now - g.lastTryAt < 3600_000) return;
     g.lastTryAt = now;
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'uhq-geolite-'));
-    try {
-      const auth = Buffer.from(`${this.settings.get('maxmindAccountId').trim()}:${this.settings.get('maxmindLicenseKey').trim()}`).toString('base64');
-      const res = await fetch(MAXMIND_URL, { headers: { Authorization: `Basic ${auth}` }, signal: AbortSignal.timeout(120_000) });
-      if (res.status === 401 || res.status === 403) throw new Error('identifiant ou clé de licence MaxMind refusés');
-      if (!res.ok) throw new Error(`MaxMind HTTP ${res.status}`);
-      const buf = Buffer.from(await res.arrayBuffer());
-      if (buf.length > MAX_DB_BYTES) throw new Error('archive trop volumineuse');
-      const archive = path.join(tmp, 'geolite.tar.gz');
-      fs.writeFileSync(archive, buf);
-      // Seul le fichier .mmdb est extrait (jamais de chemin de l'archive utilisé tel quel).
-      await tar.x({ file: archive, cwd: tmp, strip: 1, filter: (p: string) => p.endsWith('.mmdb') });
-      const mmdb = fs.readdirSync(tmp).find((f) => f.endsWith('.mmdb'));
-      if (!mmdb) throw new Error('fichier .mmdb absent de l’archive');
-      const data = fs.readFileSync(path.join(tmp, mmdb));
-      const reader = new Reader<AsnResponse>(data); // valide la base avant de remplacer l'ancienne
-      fs.writeFileSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), data, { mode: 0o600 });
-      fs.renameSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), path.join(this.dir, 'GeoLite2-ASN.mmdb'));
-      this.geo = reader;
-      g.updatedAt = now;
-      g.sizeBytes = data.length;
-      g.error = undefined;
-      this.logger.log(`GeoLite2-ASN mise à jour (${Math.round(data.length / 1024)} Ko).`);
-    } catch (e) {
-      g.error = (e as Error).message.slice(0, 160);
-      this.logger.warn(`GeoLite2-ASN : ${g.error}`);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+    const errors: string[] = [];
+    for (const url of GEOLITE_MIRRORS) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(120_000), headers: { 'User-Agent': 'UHQ-Panel' } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = Buffer.from(await res.arrayBuffer());
+        if (data.length < 1_000_000 || data.length > MAX_DB_BYTES) throw new Error(`taille inattendue (${data.length} octets)`);
+        const reader = new Reader<AsnResponse>(data); // valide la base avant de remplacer l'ancienne
+        fs.writeFileSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), data, { mode: 0o600 });
+        fs.renameSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), path.join(this.dir, 'GeoLite2-ASN.mmdb'));
+        this.geo = reader;
+        g.updatedAt = now;
+        g.sizeBytes = data.length;
+        g.error = undefined;
+        this.logger.log(`GeoLite2-ASN mise à jour (${Math.round(data.length / 1024)} Ko).`);
+        return;
+      } catch (e) {
+        errors.push(`${new URL(url).hostname} : ${(e as Error).message}`);
+      }
     }
+    g.error = errors.join(' | ').slice(0, 160);
+    this.logger.warn(`GeoLite2-ASN : ${g.error}`);
   }
 
   /** Catégories de l'adresse d'après les listes CIDR et GeoLite2 (vide = rien trouvé ou couche inactive). */
@@ -278,7 +271,6 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
       nodes: this.index.nodes,
       lists: this.meta.lists.map((l) => ({ type: l.type, url: l.url, entries: l.entries ?? 0, updatedAt: l.updatedAt ?? null, error: l.error ?? null })),
       geolite: {
-        configured: this.geoliteConfigured(),
         loaded: !!this.geo,
         updatedAt: g?.updatedAt ?? null,
         sizeBytes: g?.sizeBytes ?? null,
