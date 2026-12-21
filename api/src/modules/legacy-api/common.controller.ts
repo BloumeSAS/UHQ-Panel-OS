@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBasicAuth, ApiOkResponse, ApiOperation, ApiQuery, ApiSecurity, ApiTags } from '@nestjs/swagger';
@@ -57,15 +58,19 @@ export class CommonController {
   @Get('pool_stats')
   @Scopes('read:pool')
   async poolStats() {
-    const all = await this.prisma.backendProxy.findMany();
-    const working = await this.prisma.backendProxy.count({ where: { isWorking: true } });
-    const total = all.length;
+    // Agrégé par la base : avec des dizaines de milliers de proxies, tout charger en mémoire bloquait le panel.
+    const rows = await this.prisma.backendProxy.groupBy({ by: ['provider', 'protocol', 'isWorking'], _count: { _all: true } });
+    let total = 0;
+    let working = 0;
     const byProvider: Record<string, number> = {};
     const byProto: Record<string, number> = {};
-    for (const p of all) {
-      const name = p.provider || 'Unknown';
-      byProvider[name] = (byProvider[name] ?? 0) + 1;
-      byProto[p.protocol] = (byProto[p.protocol] ?? 0) + 1;
+    for (const r of rows) {
+      const n = r._count._all;
+      total += n;
+      if (r.isWorking) working += n;
+      const name = r.provider || 'Unknown';
+      byProvider[name] = (byProvider[name] ?? 0) + n;
+      byProto[r.protocol] = (byProto[r.protocol] ?? 0) + n;
     }
     return {
       status: 'success',
@@ -161,13 +166,17 @@ export class CommonController {
   })
   @Get('sticky-sessions')
   @Scopes('read:proxies')
-  async stickySessions() {
+  async stickySessions(@Req() req: any) {
+    // Une clé à portée réduite ne voit que les sessions de SES comptes (avant : identifiants de tout le monde).
+    const owner: string | undefined = req.user?.id;
+    const mine = owner ? new Set((await this.prisma.userProxy.findMany({ where: { ownerId: owner }, select: { username: true } })).map((u) => u.username)) : null;
     const now = Date.now();
     const out: any[] = [];
     for (const [key, val] of this.engine.getSessions()) {
       const idx = key.indexOf(':');
       const username = idx >= 0 ? key.substring(0, idx) : key;
       const sessionId = idx >= 0 ? key.substring(idx + 1) : '';
+      if (mine && !mine.has(username)) continue;
       out.push({
         username,
         session_id: sessionId,
@@ -289,7 +298,7 @@ export class CommonController {
 }
 
 /** Unicode NFC + espaces (y compris insécables) réduits — tolère les artefacts de copier-coller dans le nom d'une pool. */
-function normalizePoolName(name: string): string {
+export function normalizePoolName(name: string): string {
   return name.normalize('NFC').replace(/\s+/g, ' ').trim();
 }
 
@@ -312,7 +321,7 @@ type FakeStatsPool = {
  * deux cas, un pays listé dans `fakePriorityCountries` tire toujours plus
  * haut qu'un pays non-prioritaire (cf. splitRangeForPriority).
  */
-function resolveFakeByCountry(poolRow: FakeStatsPool | undefined): Record<string, number> {
+export function resolveFakeByCountry(poolRow: FakeStatsPool | undefined): Record<string, number> {
   if (!poolRow) return {};
   const countries = parseCountryCodes(poolRow.fakeCountries);
   if (!countries.length) return {};
