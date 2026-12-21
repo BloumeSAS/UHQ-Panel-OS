@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { EmptyState } from '@/components/EmptyState';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Trash2, Search, Activity, Database, Network, Copy, Check, RefreshCw, RotateCcw, AlertTriangle, Ban, Download, ChevronLeft, ChevronRight, Gauge, UserCheck, Radar, Server, ShoppingBag } from 'lucide-react';
+import { Upload, Trash2, Search, Activity, Database, Network, ShieldCheck, Copy, Check, RefreshCw, RotateCcw, AlertTriangle, Ban, Download, ChevronLeft, ChevronRight, Gauge, UserCheck, Radar, Server, ShoppingBag } from 'lucide-react';
 import { CountryFlag } from '@/components/CountryFlag';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { AddonPageBar } from '@/components/AddonPageBar';
@@ -54,6 +55,15 @@ interface Proxy {
 }
 
 type StatusFilter = 'all' | 'working' | 'dead' | 'permanent';
+type Source = '' | 'manual' | 'scraped' | 'vpn';
+type Count = { total: number; working: number };
+type Summary = { sources: Record<'manual' | 'scraped' | 'vpn', Count>; pools: Record<string, Record<'all' | 'manual' | 'scraped' | 'vpn', Count>> };
+const SOURCE_TABS = [
+  { key: '' as Source, icon: Database, label: 'pool.tabAll', hint: 'pool.tabAllHint' },
+  { key: 'manual' as Source, icon: UserCheck, label: 'pool.tabManual', hint: 'pool.tabManualHint' },
+  { key: 'scraped' as Source, icon: Radar, label: 'pool.tabScraped', hint: 'pool.tabScrapedHint' },
+  { key: 'vpn' as Source, icon: ShieldCheck, label: 'pool.tabVpn', hint: 'pool.tabVpnHint' },
+];
 
 export default function Pool() {
   const t = useT();
@@ -62,6 +72,12 @@ export default function Pool() {
   const [country, setCountry] = useState('');
   const [protocol, setProtocol] = useState('');
   const [poolFilter, setPoolFilter] = useState('');
+  const [source, setSource] = useState<Source>('');
+  const { data: summary } = useQuery({
+    queryKey: ['pool-summary'],
+    queryFn: async () => (await api.get('/monitoring/proxies/summary')).data as Summary,
+    refetchInterval: 30000,
+  });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [cleaning, setCleaning] = useState(false);
@@ -91,13 +107,13 @@ export default function Pool() {
   const [page, setPage] = useState(0);
 
   // Réinitialise la page quand un filtre change
-  useEffect(() => { setPage(0); }, [country, protocol, poolFilter, statusFilter]);
+  useEffect(() => { setPage(0); setSelectedIds(new Set()); }, [country, protocol, poolFilter, statusFilter, source]);
 
   const workingParam =
     statusFilter === 'working' ? 'true' :
     statusFilter === 'dead' || statusFilter === 'permanent' ? 'false' : '';
 
-  const key = ['pool-proxies', country, protocol, poolFilter, workingParam, page];
+  const key = ['pool-proxies', country, protocol, poolFilter, workingParam, source, page];
   const { data: proxyResponse, isFetching } = useQuery({
     queryKey: key,
     queryFn: async () => {
@@ -106,6 +122,7 @@ export default function Pool() {
       if (protocol) params.set('protocol', protocol);
       if (poolFilter) params.set('pool', poolFilter);
       if (workingParam) params.set('working', workingParam);
+      if (source) params.set('source', source);
       const res = await api.get(`/monitoring/proxies?${params}`);
       return res.data as { status: string; total: number; pages: number; page: number; count: number; data: Proxy[] };
     },
@@ -124,6 +141,7 @@ export default function Pool() {
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['pool-proxies'] });
+    qc.invalidateQueries({ queryKey: ['pool-summary'] });
     qc.invalidateQueries({ queryKey: ['monitoring-live-pool'] });
   };
 
@@ -195,6 +213,8 @@ export default function Pool() {
     setExporting(true);
     try {
       const params = new URLSearchParams({ format: 'standard' });
+      if (source) params.set('source', source);
+      if (poolFilter) params.set('pool', poolFilter);
       if (country) params.set('country', country);
       if (protocol) params.set('protocol', protocol);
       if (statusFilter === 'working') params.set('working', 'true');
@@ -419,9 +439,73 @@ export default function Pool() {
             <Download className="h-3.5 w-3.5" />
             {t('pool.export')}
           </Button>
-          <VpnDialog onDone={invalidate} />
-          <ImportDialog onDone={invalidate} />
         </div>
+      </div>
+
+      {/* Origine des proxies */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" role="tablist">
+        {SOURCE_TABS.map((tab) => {
+          const all = summary ? Object.values(summary.sources) : [];
+          const count = tab.key ? summary?.sources[tab.key] : { total: all.reduce((n, x) => n + x.total, 0), working: all.reduce((n, x) => n + x.working, 0) };
+          return (
+            <button
+              key={tab.key || 'all'}
+              type="button"
+              role="tab"
+              aria-selected={source === tab.key}
+              onClick={() => setSource(tab.key)}
+              className={`rounded-xl border p-4 text-left transition-colors ${source === tab.key ? 'border-primary bg-primary/10' : 'border-border/80 bg-card/40 hover:bg-muted/40'}`}
+            >
+              <span className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <tab.icon className={`h-4 w-4 ${source === tab.key ? 'text-primary' : 'text-muted-foreground'}`} />
+                  {t(tab.label)}
+                </span>
+                <span className="font-mono text-sm">
+                  <span className="text-emerald-500">{count?.working ?? 0}</span>
+                  <span className="text-muted-foreground"> / {count?.total ?? 0}</span>
+                </span>
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">{t(tab.hint)}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Catégories */}
+      {!!pools?.length && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted-foreground">{t('pool.categories')}</span>
+          {[{ id: '', name: '', color: null as string | null }, ...pools].map((p) => {
+            const n = p.name ? summary?.pools[p.name]?.[source || 'all'].total ?? 0 : null;
+            return (
+              <button
+                key={p.id || 'all'}
+                type="button"
+                aria-pressed={poolFilter === p.name}
+                onClick={() => setPoolFilter(p.name)}
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors ${poolFilter === p.name ? 'border-primary bg-primary/10 font-semibold' : 'border-border hover:bg-muted/50'}`}
+              >
+                {p.name && <span className="h-2 w-2 rounded-full" style={{ background: p.color || 'currentColor' }} />}
+                {p.name || t('pool.allCategories')}
+                {n !== null && <span className="font-mono text-muted-foreground">{n}</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Actions propres à l'origine choisie */}
+      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-border p-3">
+        {(source === '' || source === 'manual') && <ImportDialog onDone={invalidate} />}
+        {(source === '' || source === 'vpn') && <VpnDialog onDone={invalidate} />}
+        {(source === '' || source === 'scraped') && (
+          <Button variant="outline" className="h-9 gap-1.5" asChild>
+            <Link to="/settings?tab=scraper">
+              <Radar className="h-4 w-4" /> {t('pool.scraperSettings')}
+            </Link>
+          </Button>
+        )}
       </div>
 
       {/* Filters */}
@@ -461,16 +545,6 @@ export default function Pool() {
             <option value="working">{t('pool.statusWorking')}</option>
             <option value="dead">{t('pool.statusDead')}</option>
             {skipDead && <option value="permanent">{t('pool.statusPermanent')}</option>}
-          </select>
-          <select
-            value={poolFilter}
-            onChange={(e) => setPoolFilter(e.target.value)}
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm focus:ring-1 focus:ring-ring"
-          >
-            <option value="">{t('pools.noPool')} (global)</option>
-            {pools?.map((p) => (
-              <option key={p.id} value={p.name}>{p.name}</option>
-            ))}
           </select>
         </div>
         <div className="text-xs text-muted-foreground font-mono">
