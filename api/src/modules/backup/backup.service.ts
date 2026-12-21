@@ -7,7 +7,7 @@ import { extractSettings } from '../../common/utils/settings-import';
 import { JobCoordinatorService } from '../../common/job-coordinator.service';
 import { ProxyServerService } from '../proxy-engine/proxy-server.service';
 import { SchedulerRegistry } from '@nestjs/schedule';
-import { CronJob } from 'cron';
+import { CronJob, CronTime } from 'cron';
 import * as fs from 'fs';
 import * as path from 'path';
 import { PassThrough } from 'stream';
@@ -133,7 +133,7 @@ export class BackupService implements OnModuleInit {
   private static readonly AUTO_KEY = '__backup.lastAuto';
 
   /** Dernier résultat d'une sauvegarde AUTOMATIQUE (persisté : survit aux redéploiements). */
-  private async readLastAuto(): Promise<{ at: number; ok: boolean; error?: string; file?: string; failedAt?: number } | null> {
+  private async readLastAuto(): Promise<{ at: number; ok: boolean; error?: string; file?: string; failedAt?: number; baseline?: boolean } | null> {
     try {
       const row = await this.prisma.setting.findUnique({ where: { key: BackupService.AUTO_KEY } });
       return row?.value ? JSON.parse(row.value) : null;
@@ -142,7 +142,7 @@ export class BackupService implements OnModuleInit {
     }
   }
 
-  private async writeLastAuto(v: { at: number; ok: boolean; error?: string; file?: string; failedAt?: number }): Promise<void> {
+  private async writeLastAuto(v: { at: number; ok: boolean; error?: string; file?: string; failedAt?: number; baseline?: boolean }): Promise<void> {
     try {
       const value = JSON.stringify(v);
       await this.prisma.setting.upsert({
@@ -189,36 +189,46 @@ export class BackupService implements OnModuleInit {
     }
   }
 
-  /** Écart entre deux exécutions planifiées successives de l'expression cron (ms), ou null si illisible. */
-  private cronIntervalMs(expr: string): number | null {
+  /** Dernière échéance prévue par l'expression cron (≤ maintenant), ou null si illisible. */
+  private previousDue(expr: string, now = Date.now()): number | null {
     try {
-      const probe = new CronJob(expr, () => undefined);
-      const [a, b] = probe.nextDates(2) as any[];
-      return a && b ? b.toMillis() - a.toMillis() : null;
+      const time = new CronTime(expr);
+      // On recule par paliers jusqu'à trouver une échéance passée, puis on avance jusqu'à la dernière.
+      for (const back of [2 * 3600_000, 2 * 86_400_000, 8 * 86_400_000, 40 * 86_400_000, 400 * 86_400_000]) {
+        let t = time.getNextDateFrom(new Date(now - back)).toMillis();
+        if (t > now) continue;
+        for (let i = 0; i < 5000; i++) {
+          const next = time.getNextDateFrom(new Date(t + 1000)).toMillis();
+          if (next > now) break;
+          t = next;
+        }
+        return t;
+      }
     } catch {
-      return null;
+      /* expression invalide */
     }
+    return null;
   }
 
   /**
-   * Rattrapage : le cron ne tourne qu'en mémoire. Un conteneur redéployé (ou arrêté) à l'heure prévue manquait la
-   * sauvegarde sans aucune trace, et la suivante n'arrivait que le lendemain. Si la dernière réussite remonte à plus
-   * d'une période et demie, on lance la sauvegarde maintenant. Sans historique, on pose un point de départ (pas de
-   * sauvegarde surprise juste après l'activation).
+   * Rattrapage : le cron ne tourne qu'en mémoire. Un conteneur redéployé (ou arrêté) à l'heure prévue manquait la sauvegarde.
+   * Si aucune réussite n'a eu lieu depuis la dernière échéance prévue (10 min de grâce), on la lance maintenant. Avant, il fallait
+   * une période et demie de retard : la sauvegarde suivante arrivait toujours avant, et le rattrapage ne servait à rien.
    */
   private async catchUpIfMissed(): Promise<void> {
     if (!this.settings.getBool('backupDatabaseEnabled') || this.autoRunning || this.manualRun.running) return;
-    const interval = this.cronIntervalMs(this.settings.get('backupIntervalCron') || '0 0 * * *');
-    if (!interval) return;
+    const due = this.previousDue(this.settings.get('backupIntervalCron') || '0 0 * * *');
+    if (!due || Date.now() - due < 10 * 60_000) return;
     const last = await this.readLastAuto();
     if (!last) {
-      await this.writeLastAuto({ at: Date.now(), ok: true });
+      // Première activation : point de départ (pas de sauvegarde surprise), sans le présenter comme une réussite (aucun fichier).
+      await this.writeLastAuto({ at: Date.now(), ok: true, baseline: true });
       return;
     }
     // Échec précédent : réessai après 15 min seulement (pas de boucle serrée).
     if (last.failedAt && Date.now() - last.failedAt < 15 * 60_000) return;
-    if (Date.now() - last.at > interval * 1.5) {
-      this.logger.warn(`Sauvegarde automatique manquée (dernière réussite : ${last.at ? new Date(last.at).toISOString() : 'jamais'}) — rattrapage.`);
+    if (last.at < due) {
+      this.logger.warn(`Sauvegarde automatique manquée (échéance ${new Date(due).toISOString()}) — rattrapage.`);
       void this.runAuto('catch-up');
     }
   }
