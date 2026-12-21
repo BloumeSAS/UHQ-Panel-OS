@@ -1956,7 +1956,10 @@ export class ProxyServerService implements OnModuleDestroy {
     // le taux de succès et le délai de repos d'un proxy tout juste choisi font le reste.
     const lat = Math.max(latSec, 0.5);
     let score = rate * (1 / Math.sqrt(lat));
-    const lastPick = this.lastPickedAt.get(p.id);
+    // VPN : la rotation porte sur l'IP de SORTIE (les listes publiques donnent des centaines de configurations pour un même serveur).
+    const exitIp = this.vpnTunnels.exitIpOf(p.id);
+    if (exitIp) score /= this.vpnTunnels.exitShare(exitIp);
+    const lastPick = Math.max(this.lastPickedAt.get(p.id) ?? 0, exitIp ? this.lastPickedAt.get(`ip:${exitIp}`) ?? 0 : 0);
     if (lastPick) {
       const age = Date.now() - lastPick;
       if (age < ProxyServerService.PICK_COOLDOWN_MS) {
@@ -2055,7 +2058,9 @@ export class ProxyServerService implements OnModuleDestroy {
   }
 
   private markPicked(id: string) {
+    const exitIp = this.vpnTunnels.exitIpOf(id);
     this.lastPickedAt.set(id, Date.now());
+    if (exitIp) this.lastPickedAt.set(`ip:${exitIp}`, Date.now());
     // Évite une fuite mémoire lente : purge occasionnelle des entrées expirées.
     if (this.lastPickedAt.size > 5000) {
       const cutoff = Date.now() - ProxyServerService.PICK_COOLDOWN_MS * 5;
