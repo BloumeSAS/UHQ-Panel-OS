@@ -156,8 +156,6 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() ip2locationApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnBlockTypes?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) vpnLocalLists?: boolean;
-  @ApiPropertyOptional() @IsOptional() @IsString() maxmindAccountId?: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() maxmindLicenseKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCidrSources?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckQuota?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() scraperProxy?: string;
@@ -334,7 +332,6 @@ export const REVEALABLE_SECRETS = [
   'vpnCheckApiKey',
   'vpnDetectionApiKey',
   'ip2locationApiKey',
-  'maxmindLicenseKey',
   'updateWebhookToken',
 ] as const;
 
