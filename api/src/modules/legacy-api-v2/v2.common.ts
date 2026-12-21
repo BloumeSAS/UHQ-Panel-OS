@@ -11,13 +11,16 @@ export class NoBasicAuthGuard implements CanActivate {
   }
 }
 
-/** Compte panel d'une clé à portée réduite ; `null` pour la clé maître (accès à tout). */
+/** Compte panel d'une clé à portée réduite ; `null` pour la clé maître (accès à tout). Refuse par défaut : la clé maître est la seule sans `req.apiKey`. */
 export function ownerOf(req: any): string | null {
-  return req.user?.id ?? null;
+  if (!req.apiKey) return null;
+  const id = req.user?.id;
+  if (!id) throw new ForbiddenException('This API key has no owner.');
+  return id;
 }
 
 export function requireMaster(req: any): void {
-  if (ownerOf(req)) throw new ForbiddenException('This route requires the master API key.');
+  if (req.apiKey) throw new ForbiddenException('This route requires the master API key.');
 }
 
 export function paging(page?: string, limit?: string, max = 500, def = 100) {
