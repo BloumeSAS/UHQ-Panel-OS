@@ -8,10 +8,15 @@ const DEAD = Number(process.env.DEAD || 0); // part de VPN morts (serveur muet),
 const { VpnService } = require('/app/dist/modules/vpn/vpn.service');
 
 // --- faux "internet" : serveur HTTP qui joue ip-api.com (port 80, via /etc/hosts) et une cible /echo
-http.createServer((req, res) => { res.end(req.url.startsWith('/line') ? 'FR\n203.0.113.9\n' : 'ok'); }).listen(80, '127.0.0.1');
+// EXITS = nombre d'IP de sortie distinctes (défaut : une par serveur). La réponse reflète l'adresse source réelle du faux serveur.
+const EXITS = Math.min(N, Number(process.env.EXITS || N));
+const exitAddr = (k) => `127.0.${1 + Math.floor(k / 250)}.${1 + (k % 250)}`;
+http.createServer((req, res) => { res.end(req.url.startsWith('/line') ? `FR\n${req.socket.remoteAddress}\n` : 'ok'); }).listen(80, '127.0.0.1');
 
 // --- faux serveurs VPN : un processus sing-box, N entrées shadowsocks
-const farm = { log: { level: 'error' }, inbounds: [], outbounds: [{ type: 'direct', tag: 'direct' }] };
+const farm = { log: { level: 'error' }, inbounds: [], outbounds: [], route: { rules: [] } };
+for (let k = 0; k < EXITS; k++) farm.outbounds.push({ type: 'direct', tag: 'o' + k, inet4_bind_address: exitAddr(k) });
+for (let k = 0; k < EXITS; k++) farm.route.rules.push({ inbound: Array.from({ length: N }, (_, i) => i).filter((i) => i % EXITS === k).map((i) => 's' + i), outbound: 'o' + k });
 for (let i = 0; i < N; i++) farm.inbounds.push({ type: 'shadowsocks', tag: 's' + i, listen: '127.0.0.1', listen_port: BASE + i, method: 'aes-128-gcm', password: 'pw' + i });
 fs.writeFileSync('/tmp/farm.json', JSON.stringify(farm));
 const farmProc = cp.spawn('sing-box', ['run', '-c', '/tmp/farm.json'], { stdio: 'ignore' });
@@ -55,7 +60,7 @@ function socksFetch(port, host, dport, path) {
     await svc.tick();
     const st = svc.states(); const up = st.filter((x) => x.state === 'up').length;
     if (Date.now() - lastLog > 10000) { lastLog = Date.now(); console.log(`t=${Math.round((Date.now() - t0) / 1000)}s up=${up}/${N} starting=${st.filter((x) => x.state === 'starting').length} error=${st.filter((x) => x.state === 'error').length} sing-box RSS(total incl. farm)=${rss('sing-box').mb}MB procs=${rss('sing-box').n}`); }
-    if (up >= Math.round(N * (1 - DEAD)) || (Date.now() - t0) / 1000 > TIMEOUT) break;
+    if (up >= Math.min(EXITS, Math.round(N * (1 - DEAD))) || (Date.now() - t0) / 1000 > TIMEOUT) break;
     await sleep(500);
   }
   if (process.env.SOAK) {
@@ -81,7 +86,7 @@ function socksFetch(port, host, dport, path) {
   for (const t of pick) { const ep = svc.endpointFor(t.id); try { const b = await socksFetch(ep.port, '127.0.0.1', 80, '/echo'); if (/ok/.test(b)) ok++; else fail++; } catch (e) { fail++; } }
   const farmNow = pidRss(farmProc.pid);
   console.log('RESULT ' + JSON.stringify({ mode: SHARD === '1' ? 'un processus par tunnel (ancien)' : 'processus partages (' + SHARD + '/processus)', tunnels: N, up: up.length,
-    vpnProcs: all.n - 1, vpnProcsRSS_MB: all.mb - farmNow, faux_serveurs_RSS_MB: farmNow, nodeRSS_MB: Math.round(process.memoryUsage().rss / 1048576), relayOk: ok, relayFail: fail }));
+    exitIps: new Set(up.map((x) => x.exitIp)).size, duplicates: svc.summary(0).counts.duplicates, vpnProcs: all.n - 1, vpnProcsRSS_MB: all.mb - farmNow, faux_serveurs_RSS_MB: farmNow, nodeRSS_MB: Math.round(process.memoryUsage().rss / 1048576), relayOk: ok, relayFail: fail }));
   fs.writeFileSync('/tmp/result.json', 'done');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
