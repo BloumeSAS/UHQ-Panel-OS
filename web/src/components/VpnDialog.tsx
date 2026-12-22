@@ -16,7 +16,7 @@ interface Status {
     maxTunnels: number;
     details: { openvpnBinary: boolean; tunDevice: boolean; netAdmin: boolean; singboxBinary: boolean };
   };
-  counts?: { up: number; starting: number; total: number; exitIps: number };
+  counts?: { up: number; starting: number; total: number; exitIps: number; duplicates?: number };
   tunnels: { id: string; kind: string; state: string; error?: string; exitIp?: string; latencyMs?: number }[];
   sources: { id: string; provider?: 'vpngate' | 'url'; url?: string; max?: number; countries: string[]; perCountry: number; pool: string; enabled: boolean }[];
 }
@@ -77,6 +77,7 @@ const L = {
     synced: '+{a} ajouté(s), -{r} retiré(s).',
     tunnels: 'Tunnels',
     exitIps: 'IP de sortie différentes',
+    duplicates: 'doublons écartés',
     sample: 'Liste limitée aux 100 premiers tunnels.',
     state: { up: 'actif', starting: 'démarrage', down: 'arrêté', error: 'erreur' },
     warn: 'Les VPN gratuits sont publics, instables et souvent bloqués par les sites : adaptés au test ou aux usages non critiques.',
@@ -126,6 +127,7 @@ const L = {
     synced: '+{a} added, -{r} removed.',
     tunnels: 'Tunnels',
     exitIps: 'distinct exit IPs',
+    duplicates: 'duplicates set aside',
     sample: 'List limited to the first 100 tunnels.',
     state: { up: 'up', starting: 'starting', down: 'stopped', error: 'error' },
     warn: 'Free VPNs are public, unstable and often blocked by websites: fine for testing or non-critical use.',
@@ -506,7 +508,7 @@ function StateTab({ T, status, onChanged }: { T: Dict; status?: Status; onChange
         )}
       </div>
       <div>
-        <p className="mb-1.5 text-sm font-medium">{T.tunnels} ({status?.counts?.up ?? 0}/{status?.counts?.total ?? 0} · max {status?.capabilities.maxTunnels} · {status?.counts?.exitIps ?? 0} {T.exitIps})</p>
+        <p className="mb-1.5 text-sm font-medium">{T.tunnels} ({status?.counts?.up ?? 0}/{status?.counts?.total ?? 0} · max {status?.capabilities.maxTunnels} · {status?.counts?.exitIps ?? 0} {T.exitIps}{status?.counts?.duplicates ? ` · ${status.counts.duplicates} ${T.duplicates}` : ''})</p>
         <ul className="max-h-48 space-y-1 overflow-y-auto">
           {tunnels.map((t) => (
             <li key={t.id} className="flex items-center gap-2 rounded border px-2 py-1 text-xs">
