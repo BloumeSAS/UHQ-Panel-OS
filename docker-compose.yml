@@ -70,7 +70,10 @@ services:
         hard: 1048576
     # Beaucoup de connexions sortantes vers peu de serveurs (fallback, VPN) : sans ces réglages, les ports sortants s'épuisent (EADDRNOTAVAIL).
     sysctls:
-      - net.ipv4.ip_local_port_range=10240 65535
+      # Chaque tunnel V2Ray / WireGuard occupe un port local : la plage doit dépasser « Tunnels simultanés maximum » (64 000 ports ici).
+      - net.ipv4.ip_local_port_range=1024 65535
+      # Jamais attribués au hasard : ports du panel, du proxy et des ports dédiés.
+      - net.ipv4.ip_local_reserved_ports=990,8000,9000-9250
       - net.ipv4.tcp_tw_reuse=1
     environment:
       DATABASE_URL: postgresql://uhq:uhqpanel_internal@db:5432/uhqpanel
