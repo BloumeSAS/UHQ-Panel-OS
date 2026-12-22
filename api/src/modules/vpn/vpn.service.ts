@@ -36,6 +36,8 @@ interface Tunnel {
   tunIp?: string;
   dev?: string;
   log: string[];
+  /** Écarté car un autre tunnel actif sort déjà par cette IP (repris dès que celui-ci tombe). */
+  dupIp?: string;
   /** sing-box : processus partagé avec d'autres tunnels (cf. VpnService.startShard). */
   shard?: Shard;
 }
@@ -142,6 +144,8 @@ const MAX_STARTING = 600;
 /** Santé : chaque tunnel actif est revérifié toutes les HEALTH_EVERY_MS, HEALTH_CONCURRENCY à la fois, sans bloquer les démarrages. */
 const HEALTH_EVERY_MS = 120_000;
 const HEALTH_CONCURRENCY = 50;
+/** Un doublon d'IP de sortie est réessayé après ce délai (l'IP d'un serveur peut changer), ou dès que le tunnel gardé tombe. */
+const DUP_RETRY_MS = 2 * 3600_000;
 /** Ancien processus gardé après regroupement, le temps que les connexions en cours se terminent. */
 const DRAIN_MS = 60_000;
 /** Échecs consécutifs inexpliqués d'un processus partagé avant de revenir (temporairement) à un processus par tunnel. */
@@ -333,11 +337,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
 
   /** Résumé pour le panel : compteurs + un échantillon (des dizaines de milliers de lignes figeaient la fenêtre). */
   summary(limit = 100) {
-    let up = 0, starting = 0, total = 0;
+    let up = 0, starting = 0, total = 0, duplicates = 0;
     const exits = new Set<string>();
     const shown: Record<'up' | 'starting' | 'other', Tunnel[]> = { up: [], starting: [], other: [] };
     for (const t of this.tunnels.values()) {
       total += 1;
+      if (t.dupIp) duplicates += 1;
       if (t.state === 'up') {
         up += 1;
         if (t.exitIp) exits.add(t.exitIp);
@@ -348,7 +353,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const tunnels = [...shown.up, ...shown.starting, ...shown.other].slice(0, limit).map((t) => ({
       id: t.id, kind: t.kind, state: t.state, error: t.error, exitIp: t.exitIp, latencyMs: t.latencyMs, startedAt: t.startedAt, fails: t.fails,
     }));
-    return { counts: { up, starting, total, exitIps: exits.size }, tunnels };
+    return { counts: { up, starting, total, exitIps: exits.size, duplicates }, tunnels };
   }
 
   states() {
@@ -562,7 +567,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     // Métadonnées de TOUS les VPN (sans la configuration, parfois volumineuse) : la configuration n'est lue que pour ceux qu'on démarre.
     const rows = await this.prisma.backendProxy.findMany({
       where: { vpnKind: { not: null }, archived: false, isBlacklisted: false },
-      select: { id: true, vpnKind: true, country: true, isWorking: true, failCount: true, lastChecked: true },
+      select: { id: true, ip: true, vpnKind: true, country: true, isWorking: true, failCount: true, lastChecked: true },
     });
     const byId = new Map(rows.map((r) => [r.id, r]));
     for (const id of [...this.tunnels.keys()]) if (!byId.has(id)) await this.stop(id);
@@ -581,13 +586,17 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     void this.compact().catch((e) => this.logger.warn(`Regroupement VPN : ${(e as Error).message}`));
 
     const active = () => [...this.tunnels.values()].filter((t) => t.state === 'up' || t.state === 'starting');
-    const eligible = () =>
-      rows.filter((r) => {
+    const eligible = () => {
+      const upIps = new Set<string>();
+      for (const t of this.tunnels.values()) if (t.state === 'up' && t.exitIp) upIps.add(t.exitIp);
+      return rows.filter((r) => {
         const t = this.tunnels.get(r.id);
         if (t && (t.state === 'up' || t.state === 'starting')) return false;
-        if (t && Date.now() < t.nextTryAt) return false;
+        // Doublon : attend tant que son IP de sortie est déjà servie. Échec ordinaire : délai croissant.
+        if (t && Date.now() < t.nextTryAt && (!t.dupIp || upIps.has(t.dupIp))) return false;
         return r.vpnKind === 'openvpn' ? caps.openvpn : caps.singbox;
       });
+    };
 
     // Rotation : on libère de la place pour les VPN qui n'ont pas servi depuis longtemps.
     if (rotateMs > 0 && max > 0 && Date.now() - this.lastRotateAt >= rotateMs) {
@@ -628,10 +637,23 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       ? this.shardStarts >= MAX_SHARD_STARTS || (probeBudget < size && starting > 0) ? 0 : Math.min(probeBudget, size * (MAX_SHARD_STARTS - this.shardStarts))
       : Math.min(probeBudget, perTick);
     if (free > 0 && max > 0) {
+      // Diversité : à priorité égale, d'abord les serveurs qu'on n'utilise pas encore (une liste publique répète la même adresse des centaines de fois).
+      const used = new Map<string, number>();
+      for (const t of active()) {
+        const ip = byId.get(t.id)?.ip;
+        if (ip) used.set(ip, (used.get(ip) ?? 0) + 1);
+      }
       const picks = eligible()
         .filter((r) => !full || (tier(r) >= 1 && tier(r) <= 2))
         .sort((x, y) => tier(x) - tier(y) || (x.lastChecked?.getTime() ?? 0) - (y.lastChecked?.getTime() ?? 0))
-        .slice(0, free);
+        .map((r, order) => {
+          const rank = used.get(r.ip) ?? 0;
+          used.set(r.ip, rank + 1);
+          return { r, rank, order };
+        })
+        .sort((x, y) => tier(x.r) - tier(y.r) || x.rank - y.rank || x.order - y.order)
+        .slice(0, free)
+        .map((x) => x.r);
       if (picks.length) {
         const cfgs = await this.prisma.backendProxy.findMany({ where: { id: { in: picks.map((p) => p.id) } }, select: { id: true, vpnConfig: true } });
         const cfgBy = new Map(cfgs.map((c) => [c.id, c.vpnConfig]));
@@ -726,11 +748,30 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /** Un autre tunnel actif sort-il déjà par cette IP ? */
+  private isDuplicate(t: Tunnel, ip: string): boolean {
+    for (const x of this.tunnels.values()) if (x !== t && x.state === 'up' && x.exitIp === ip) return true;
+    return false;
+  }
+
+  /** Un seul tunnel par IP de sortie : le doublon est vivant mais arrêté, et laisse la place à un autre serveur. */
+  private async retireDuplicate(t: Tunnel, ip: string, ms: number, country: string, rowCountry: string | null) {
+    t.dupIp = ip;
+    t.exitIp = ip;
+    t.fails = 0;
+    t.error = `doublon : IP de sortie ${ip} déjà servie`;
+    t.nextTryAt = Date.now() + DUP_RETRY_MS;
+    await this.stop(t.id, true);
+    await this.mark(t.id, true, ms, country, rowCountry);
+  }
+
   private async health(t: Tunnel, rowCountry: string | null) {
     t.lastCheck = Date.now();
     if (!t.port) return;
     try {
       const r = await probeThroughSocks(t.port);
+      // L'IP de sortie a changé pour une IP déjà servie par un autre tunnel.
+      if (r.ip !== t.exitIp && this.isDuplicate(t, r.ip)) return await this.retireDuplicate(t, r.ip, r.ms, r.country, rowCountry);
       t.exitIp = r.ip;
       t.latencyMs = r.ms;
       await this.mark(t.id, true, r.ms, r.country, rowCountry);
@@ -756,6 +797,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       else await this.startSingBox(t);
       t.startedAt = Date.now();
       const r = await probeThroughSocks(t.port!);
+      if (this.isDuplicate(t, r.ip)) return await this.retireDuplicate(t, r.ip, r.ms, r.country, rowCountry);
+      t.dupIp = undefined;
       t.exitIp = r.ip;
       t.latencyMs = r.ms;
       t.state = 'up';
@@ -1038,6 +1081,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private async finishMember(t: Tunnel, rowCountry: string | null, max: number) {
     try {
       const r = await this.startProbe(t.port!);
+      if (this.isDuplicate(t, r.ip)) return await this.retireDuplicate(t, r.ip, r.ms, r.country, rowCountry);
+      t.dupIp = undefined;
       t.exitIp = r.ip;
       t.latencyMs = r.ms;
       t.state = 'up';
