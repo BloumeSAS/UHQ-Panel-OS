@@ -4,6 +4,11 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.30.x
 
+### v2.30.3 — Sécurité : blocage de domaines et paiements Stripe
+- Sécurité : contournements du blocage de domaines corrigés ; une seule requête par connexion en HTTP simple.
+- Addon Orders 1.7.1 : paiements Stripe différés livrés seulement une fois reçus.
+- [UHQ Panel OS v2.30.3](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.30.3)
+
 ### v2.30.2 — VPN : jusqu'à 50 000 tunnels, 500 par processus
 - VPN : jusqu'à 50 000 tunnels et 500 par processus, moins de collisions de ports.
 - [UHQ Panel OS v2.30.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.30.2)
