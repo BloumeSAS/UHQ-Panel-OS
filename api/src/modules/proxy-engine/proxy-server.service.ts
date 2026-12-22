@@ -8,7 +8,8 @@ import { PrismaService } from '../../database/prisma.service';
 import { TrafficService } from '../traffic/traffic.service';
 import { SettingsService } from '../../config/settings.service';
 import { parseProxyList, buildProxyUrl } from '../../common/utils/proxy-parse';
-import { randomString, isDomainBlocked } from '../../common/utils/proxy-format';
+import { randomString, isDomainBlocked, requestHosts } from '../../common/utils/proxy-format';
+import { planBody } from './request-framing';
 import { allowedPortRange } from '../../common/utils/port-validation';
 import { NotificationService } from '../notifications/notification.service';
 import { RateLimiterService } from '../../common/rate-limiter.service';
@@ -863,8 +864,8 @@ export class ProxyServerService implements OnModuleDestroy {
       // d'attendre le contenu chiffré, le nom de domaine est connu dès la
       // ligne de requête.
       if (user.blockedDomains) {
-        const checkHost = method === 'CONNECT' ? path : this.extractHost(path, headers);
-        if (isDomainBlocked(checkHost, user.blockedDomains)) {
+        const checkHost = requestHosts(method, path, headers).find((h) => isDomainBlocked(h, user.blockedDomains));
+        if (checkHost !== undefined) {
           if (this.shouldLogRefusal(clientIp)) this.logger.warn(`Domain blocked for ${user.username}: ${checkHost}`);
           this.failures.record(user.username, true, { ip: clientIp, reason: 'domain_blocked', port: boundPort, hint: String(checkHost).slice(0, 80) });
           this.rejectClient(client, errorResponse('UHQ_DOMAIN_BLOCKED'));
@@ -2280,7 +2281,8 @@ export class ProxyServerService implements OnModuleDestroy {
     // vues — attribuées au domaine de la 1re, comptées comme 1 seule requête,
     // et jamais contrôlées par `blockedDomains`. Le client rouvre simplement
     // une connexion (donc un vrai passage par l'auth et le routage) par requête.
-    for (const h of headers) {
+    const body = planBody(headers);
+    for (const h of body.headers) {
       const lower = h.toLowerCase();
       if (
         lower.startsWith('proxy-authorization:') ||
@@ -2307,7 +2309,7 @@ export class ProxyServerService implements OnModuleDestroy {
     // n'attend rien d'autre), on lit l'en-tête de réponse avant de relayer : si c'est une erreur du proxy
     // amont (407 d'authentification chez le fournisseur, ou 502/503/504 d'un logiciel proxy identifié),
     // le client reçoit notre erreur JSON, et le détail réel va seulement dans les logs du panel.
-    const hasBody = headers.some((h) => /^(content-length|transfer-encoding):/i.test(h) && !/^content-length:\s*0\s*$/i.test(h));
+    const hasBody = body.hasBody;
     let firstResponseChunk = true;
     if (!hasBody) {
       let head: Buffer;
@@ -2363,6 +2365,7 @@ export class ProxyServerService implements OnModuleDestroy {
       },
       throttle,
       this.idleTimeoutMs,
+      body.take,
     );
     return null;
   }
