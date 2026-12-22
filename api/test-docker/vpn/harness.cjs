@@ -18,8 +18,10 @@ const farm = { log: { level: 'error' }, inbounds: [], outbounds: [], route: { ru
 for (let k = 0; k < EXITS; k++) farm.outbounds.push({ type: 'direct', tag: 'o' + k, inet4_bind_address: exitAddr(k) });
 for (let k = 0; k < EXITS; k++) farm.route.rules.push({ inbound: Array.from({ length: N }, (_, i) => i).filter((i) => i % EXITS === k).map((i) => 's' + i), outbound: 'o' + k });
 for (let i = 0; i < N; i++) farm.inbounds.push({ type: 'shadowsocks', tag: 's' + i, listen: '127.0.0.1', listen_port: BASE + i, method: 'aes-128-gcm', password: 'pw' + i });
-fs.writeFileSync('/tmp/farm.json', JSON.stringify(farm));
-const farmProc = cp.spawn('sing-box', ['run', '-c', '/tmp/farm.json'], { stdio: 'ignore' });
+// Dossier temporaire au nom imprévisible (jamais un chemin fixe dans /tmp).
+const FARM = require('path').join(fs.mkdtempSync(require('path').join(require('os').tmpdir(), 'uhq-farm-')), 'farm.json');
+fs.writeFileSync(FARM, JSON.stringify(farm), { mode: 0o600 });
+const farmProc = cp.spawn('sing-box', ['run', '-c', FARM], { stdio: 'ignore' });
 
 const rows = [];
 for (let i = 0; i < N; i++) {
@@ -87,6 +89,5 @@ function socksFetch(port, host, dport, path) {
   const farmNow = pidRss(farmProc.pid);
   console.log('RESULT ' + JSON.stringify({ mode: SHARD === '1' ? 'un processus par tunnel (ancien)' : 'processus partages (' + SHARD + '/processus)', tunnels: N, up: up.length,
     exitIps: new Set(up.map((x) => x.exitIp)).size, duplicates: svc.summary(0).counts.duplicates, vpnProcs: all.n - 1, vpnProcsRSS_MB: all.mb - farmNow, faux_serveurs_RSS_MB: farmNow, nodeRSS_MB: Math.round(process.memoryUsage().rss / 1048576), relayOk: ok, relayFail: fail }));
-  fs.writeFileSync('/tmp/result.json', 'done');
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });
