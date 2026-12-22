@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.30.x
 
+### v2.30.2 — VPN : jusqu'à 50 000 tunnels, 500 par processus
+- VPN : jusqu'à 50 000 tunnels et 500 par processus, moins de collisions de ports.
+- [UHQ Panel OS v2.30.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.30.2)
+
 ### v2.30.1 — VPN : un tunnel par IP de sortie (anti-doublon)
 - VPN : un seul tunnel actif par IP de sortie, doublons écartés et remplacés automatiquement.
 - [UHQ Panel OS v2.30.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.30.1)
