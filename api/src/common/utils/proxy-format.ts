@@ -54,17 +54,52 @@ export function normalizeDomain(raw: string): string {
 }
 
 /**
+ * Forme comparable d'un hôte : sans port ni identifiants, en minuscules, `%XX` et noms accentués résolus,
+ * sans point final (`Blocked.com.`, `bl%6Fcked.com` et `blocked.com` désignent le même site).
+ */
+export function canonicalHost(authority: string): string {
+  const raw = authority.trim();
+  let host: string;
+  try {
+    host = new URL(`http://${raw}`).hostname;
+  } catch {
+    host = raw.split(':')[0];
+  }
+  return host.toLowerCase().replace(/\.+$/, '');
+}
+
+/**
+ * TOUS les hôtes qu'un amont pourrait viser pour cette requête : l'URL de la ligne de requête ET chaque en-tête Host
+ * (un proxy HTTP suit l'URL, un tunnel CONNECT/SOCKS suit Host). Un seul bloqué suffit à refuser.
+ */
+export function requestHosts(method: string, path: string, headers: string[]): string[] {
+  const utf8 = (v: string) => Buffer.from(v, 'latin1').toString('utf8');
+  if (method === 'CONNECT') return [utf8(path)];
+  // Un LF isolé dans un en-tête peut être lu comme une fin de ligne par un amont tolérant.
+  const hosts = headers.flatMap((h) => h.split(/[\r\n]+/)).filter((h) => /^\s*host\s*:/i.test(h)).map((h) => h.slice(h.indexOf(':') + 1).trim());
+  const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(path) ? path : `http://${hosts[0] ?? ''}${path}`;
+  const authority = url.slice(url.indexOf('://') + 3).split(/[/?#]/)[0];
+  const out = [...hosts, authority.slice(authority.lastIndexOf('@') + 1)];
+  try {
+    out.push(new URL(url).host);
+  } catch {
+    /* URL illisible : les hôtes ci-dessus restent contrôlés */
+  }
+  return out.filter(Boolean).map(utf8);
+}
+
+/**
  * `targetHost` ("example.com" ou "example.com:443") est-il couvert par la
  * liste `blockedDomainsCsv` (1 domaine par virgule) ? Bloque le domaine exact
  * ET ses sous-domaines (ex. "example.com" bloque aussi "api.example.com").
  */
 export function isDomainBlocked(targetHost: string, blockedDomainsCsv: string | null | undefined): boolean {
   if (!blockedDomainsCsv) return false;
-  const host = targetHost.split(':')[0].trim().toLowerCase();
+  const host = canonicalHost(targetHost);
   if (!host) return false;
   const blocked = blockedDomainsCsv
     .split(',')
-    .map((d) => normalizeDomain(d).toLowerCase())
+    .map((d) => canonicalHost(normalizeDomain(d)))
     .filter(Boolean);
   return blocked.some((d) => host === d || host.endsWith(`.${d}`));
 }
