@@ -498,6 +498,7 @@ export function bidirectionalPipe(
   onBtoA: (chunk: Buffer) => void,
   throttle?: PipeThrottle,
   idleTimeoutMs?: number,
+  filterAtoB?: (chunk: Buffer) => Buffer,
 ): Promise<void> {
   return new Promise((resolve) => {
     let closed = false;
@@ -552,10 +553,14 @@ export function bidirectionalPipe(
       bucket: TokenBucket | undefined,
       onRead?: (chunk: Buffer) => void,
       onWritten?: (chunk: Buffer) => void,
+      /** Ne garde que la partie à transmettre (le reste est jeté, jamais compté). */
+      filter: (chunk: Buffer) => Buffer = (chunk) => chunk,
     ): (() => void) => {
       if (!bucket) {
         let waitingDrain = false;
-        source.on('data', (chunk: Buffer) => {
+        source.on('data', (received: Buffer) => {
+          const chunk = filter(received);
+          if (chunk.length === 0) return;
           onRead?.(chunk);
           if (!send(dest, chunk, onWritten) && !waitingDrain) {
             waitingDrain = true;
@@ -599,7 +604,9 @@ export function bidirectionalPipe(
       // Réessaie toutes les 50 ms quand le seau (partagé) est vide.
       intervals.push(setInterval(flush, 50));
       dest.on('drain', flush);
-      source.on('data', (chunk: Buffer) => {
+      source.on('data', (received: Buffer) => {
+        const chunk = filter(received);
+        if (chunk.length === 0) return;
         onRead?.(chunk);
         queue.push(chunk);
         flush();
@@ -617,7 +624,7 @@ export function bidirectionalPipe(
     };
 
     // a → b : compté à l'écriture sur l'upstream ; b → a : compté à la lecture sur l'upstream.
-    const endAtoB = relay(a, b, throttle?.aToB, undefined, onAtoB);
+    const endAtoB = relay(a, b, throttle?.aToB, undefined, onAtoB, filterAtoB);
     const endBtoA = relay(b, a, throttle?.bToA, onBtoA, undefined);
 
     // Un côté fermé : il ne reste qu'à finir de livrer ce qui est dû à
