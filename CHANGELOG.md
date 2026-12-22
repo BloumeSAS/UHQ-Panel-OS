@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.30.x
 
+### v2.30.1 — VPN : un tunnel par IP de sortie (anti-doublon)
+- VPN : un seul tunnel actif par IP de sortie, doublons écartés et remplacés automatiquement.
+- [UHQ Panel OS v2.30.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.30.1)
+
 ### v2.30.0 — API v2, pool repensé, VPN plus rapides, sauvegardes fiabilisées
 - API v2 (`/api/v2`) avec spécification OpenAPI ; la v1 reste inchangée.
 - Pool de proxies : sections Mes proxies / Scraper / VPN et filtre par catégorie.
