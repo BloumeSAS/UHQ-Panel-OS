@@ -139,11 +139,15 @@ const MAX_SHARD_STARTS = 3;
 /** Essais de connexion (sondes) simultanés, tous processus confondus : un serveur mort ne coûte qu'une place pendant PROBE_START_MS. */
 const PROBE_CONCURRENCY = 150;
 const PROBE_START_MS = 8000;
-/** Tunnels en cours d'essai au plus. */
+/** Essais de démarrage d'un processus partagé quand un port local est pris. */
+const PORT_ATTEMPTS = 10;
+/** Tunnels en cours d'essai au plus (au moins MAX_SHARD_STARTS processus pleins, sinon les gros processus démarrent un par un). */
 const MAX_STARTING = 600;
 /** Santé : chaque tunnel actif est revérifié toutes les HEALTH_EVERY_MS, HEALTH_CONCURRENCY à la fois, sans bloquer les démarrages. */
 const HEALTH_EVERY_MS = 120_000;
 const HEALTH_CONCURRENCY = 50;
+/** À grande échelle, plus de vérifications à la fois, pour qu'un passage complet reste de l'ordre de quelques minutes. */
+const HEALTH_CONCURRENCY_MAX = 300;
 /** Un doublon d'IP de sortie est réessayé après ce délai (l'IP d'un serveur peut changer), ou dès que le tunnel gardé tombe. */
 const DUP_RETRY_MS = 2 * 3600_000;
 /** Ancien processus gardé après regroupement, le temps que les connexions en cours se terminent. */
@@ -157,7 +161,9 @@ const OVPN_SLOTS = 2000;
 const OVPN_TABLE = 10000;
 const OVPN_PRIO = 20000;
 /** Plafond de tunnels simultanés (réglage vpnMaxTunnels). OpenVPN : OVPN_SLOTS emplacements de routage au plus. */
-export const MAX_TUNNELS = 5000;
+export const MAX_TUNNELS = 50_000;
+/** Tunnels V2Ray / WireGuard par processus sing-box, au plus (moins de processus = moins de RAM). */
+export const MAX_SHARD_SIZE = 500;
 /** Commande privilégiée : uniquement l'aide validée (sudo), jamais un binaire arbitraire. */
 const helper = (args: string[], timeout = 8000) => run('sudo', ['-n', HELPER, ...args], timeout);
 
@@ -249,6 +255,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private readonly shards = new Map<string, Shard>();
   /** Après un échec inexpliqué d'un processus partagé : retour temporaire au démarrage d'un processus par tunnel. */
   private shardsDisabledUntil = 0;
+  /** Ports locaux déjà donnés à un processus partagé (vivant ou en démarrage) : deux démarrages simultanés ne reçoivent jamais le même. */
+  private readonly reservedPorts = new Set<number>();
   private shardStarts = 0;
   private shardFailStreak = 0;
   private probes = 0;
@@ -556,7 +564,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    */
   private async reconcile() {
     const caps = await this.capabilities();
-    // Plafond : 5000 tunnels ; parmi eux, OVPN_SLOTS OpenVPN au plus (une table de routage + un périphérique chacun).
+    // Plafond : MAX_TUNNELS ; parmi eux, OVPN_SLOTS OpenVPN au plus (une table de routage + un périphérique chacun).
     const max = Math.min(MAX_TUNNELS, Math.max(0, this.settings.getNumber('vpnMaxTunnels')));
     const rotateMs = Math.max(0, this.settings.getNumber('vpnRotateMinutes')) * 60_000;
     const rotatePct = Math.min(100, Math.max(1, this.settings.getNumber('vpnRotatePercent') || 34));
@@ -624,14 +632,14 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const up = active().filter((t) => t.state === 'up').length;
     const starting = active().length - up;
     const full = up >= max;
+    const size = Math.min(MAX_SHARD_SIZE, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
     // Plein : on continue seulement à DÉCOUVRIR des vivants (jamais essayés) avec la marge d'essais ; sinon on remplit les emplacements libres.
-    const probeBudget = Math.min(MAX_STARTING - starting, (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting);
+    const probeBudget = Math.min(Math.max(MAX_STARTING, size * MAX_SHARD_STARTS) - starting, (full ? PROBE_EXTRA : PROBE_EXTRA + (max - up)) - starting);
     // Démarrages par passage (15 s) : proportionnels au plafond (500 tunnels → 40 par passage), sinon des centaines de VPN mettent des heures à démarrer.
-    const shardMode = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1))) > 1 && Date.now() >= this.shardsDisabledUntil;
+    const shardMode = Math.min(MAX_SHARD_SIZE, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1))) > 1 && Date.now() >= this.shardsDisabledUntil;
     const perTick = Math.max(12, Math.min(80, Math.ceil(max / 12)));
     // Processus partagés : on démarre des processus PLEINS (un processus Go coûte ~50 Mo de base, que le lot soit petit ou grand),
     // et au plus MAX_SHARD_STARTS à la fois (sinon des dizaines de démarrages simultanés dépassent le délai et saturent le CPU).
-    const size = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
     // Pas de petit processus tant que des essais sont en cours : on attend d'avoir de la place pour un lot plein.
     const free = shardMode
       ? this.shardStarts >= MAX_SHARD_STARTS || (probeBudget < size && starting > 0) ? 0 : Math.min(probeBudget, size * (MAX_SHARD_STARTS - this.shardStarts))
@@ -657,7 +665,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       if (picks.length) {
         const cfgs = await this.prisma.backendProxy.findMany({ where: { id: { in: picks.map((p) => p.id) } }, select: { id: true, vpnConfig: true } });
         const cfgBy = new Map(cfgs.map((c) => [c.id, c.vpnConfig]));
-        const shardSize = Math.min(100, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
+        const shardSize = Math.min(MAX_SHARD_SIZE, Math.max(1, Math.round(this.settings.getNumber('vpnShardSize') || 1)));
         const batch: { t: Tunnel; country: string | null }[] = [];
         const shardSizeWanted = shardSize;
         const legacyActive = () => [...this.tunnels.values()].filter((x) => x.kind !== 'openvpn' && !x.shard && (x.state === 'up' || x.state === 'starting')).length;
@@ -729,7 +737,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           if (t.state === 'up') await this.health(t, byId.get(t.id)?.country ?? null);
         }
       };
-      await Promise.all(Array.from({ length: Math.min(HEALTH_CONCURRENCY, due.length) }, worker));
+      await Promise.all(Array.from({ length: Math.min(HEALTH_CONCURRENCY_MAX, Math.max(HEALTH_CONCURRENCY, Math.ceil(due.length / 100)), due.length) }, worker));
     } finally {
       this.healthBusy = false;
     }
@@ -839,14 +847,18 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const servers: net.Server[] = [];
     const ports: number[] = [];
     try {
-      for (let i = 0; i < n; i++) {
+      while (ports.length < n) {
         const s = net.createServer();
         await new Promise<void>((resolve, reject) => {
           s.once('error', reject);
           s.listen(0, '127.0.0.1', () => resolve());
         });
         servers.push(s);
-        ports.push((s.address() as net.AddressInfo).port);
+        // Un port déjà réservé reste ouvert jusqu'à la fin (le noyau ne le repropose pas) et n'est pas retenu.
+        const port = (s.address() as net.AddressInfo).port;
+        if (this.reservedPorts.has(port)) continue;
+        this.reservedPorts.add(port);
+        ports.push(port);
       }
     } finally {
       await Promise.all(servers.map((s) => new Promise<void>((r) => s.close(() => r()))));
@@ -921,7 +933,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         return false;
       }
     });
-    for (let attempt = 0; attempt < 3 && members.length > 0; attempt++) {
+    for (let attempt = 0; attempt < PORT_ATTEMPTS && members.length > 0; attempt++) {
       const log: string[] = [];
       try {
         const { sh, ports } = await this.bootShard(members.map((m) => m.t), log);
@@ -940,7 +952,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         return;
       } catch (e) {
         // Port local pris entre sa réservation et le démarrage (autre connexion sortante) : on retente aussitôt avec d'autres ports.
-        if (/address already in use/i.test(log.join('\n')) && attempt < 2) continue;
+        // Plus le processus est gros, plus la collision est probable : davantage d'essais que pour les autres erreurs.
+        if (/address already in use/i.test(log.join('\n')) && attempt < PORT_ATTEMPTS - 1) continue;
         const faulty = shardFaultyIndexes(log.join('\n'), members.length);
         if (faulty.length > 0 && attempt < 2) {
           const bad = new Set(faulty);
@@ -974,8 +987,10 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const id = crypto.randomUUID();
     const file = path.join(this.dir, `shard-${id}.json`);
     let proc: ChildProcess | undefined;
+    let ports: number[] = [];
+    const release = () => ports.forEach((p) => this.reservedPorts.delete(p));
     try {
-      const ports = await this.freePorts(tunnels.length);
+      ports = await this.freePorts(tunnels.length);
       const items = tunnels.map((t, i) => ({ id: t.id, kind: t.kind, config: t.config, port: ports[i] }));
       fs.writeFileSync(file, JSON.stringify(singBoxShardConfig(items)), { mode: 0o600 });
       // Go : ramasse-miettes plus agressif et plafond souple de mémoire proportionnel au nombre de tunnels.
@@ -1002,6 +1017,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       const sh: Shard = { id, proc, file, members: new Set(tunnels.map((t) => t.id)), alive: true, bootedAt: Date.now() };
       this.shards.set(id, sh);
       proc.on('exit', () => {
+        release();
         this.draining.delete(sh);
         if (!sh.alive) return;
         sh.alive = false;
@@ -1023,6 +1039,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       return { sh, ports };
     } catch (e) {
       if (proc && proc.exitCode === null) proc.kill('SIGKILL');
+      release();
       fs.rm(file, { force: true }, () => undefined);
       throw e;
     }
@@ -1033,7 +1050,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
    * ~55 Mo. Les survivants de plusieurs processus clairsemés sont repris dans un seul ; l'ancien n'est arrêté qu'après DRAIN_MS.
    */
   private async compact() {
-    const size = Math.min(100, Math.round(this.settings.getNumber('vpnShardSize') || 1));
+    const size = Math.min(MAX_SHARD_SIZE, Math.round(this.settings.getNumber('vpnShardSize') || 1));
     if (this.compacting || size < 2) return;
     const live = (sh: Shard) => [...sh.members].map((id) => this.tunnels.get(id)).filter((t): t is Tunnel => !!t && t.shard === sh && t.state === 'up');
     const sparse = [...this.shards.values()]
