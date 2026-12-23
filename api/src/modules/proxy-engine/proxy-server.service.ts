@@ -301,44 +301,30 @@ export class ProxyServerService implements OnModuleDestroy {
    * la taille des autres pools.
    */
   private async loadProxyPoolCache(): Promise<UpstreamProxy[]> {
-    const distinctPools = await this.prisma.backendProxy.findMany({
+    // UNE requête pour tout le stock actif, toutes catégories (avant : une pour lister les catégories — calculée en mémoire par Prisma sur
+    // TOUTES les lignes — puis une par catégorie, toutes les 30 s).
+    const rows = await this.prisma.backendProxy.findMany({
       where: { isWorking: true },
-      distinct: ['pool'],
-      select: { pool: true },
+      // PAS de `take`/tri par successCount ici : une pool déjà bien fournie en proxies performants (successCount élevé) tronquerait sinon
+      // systématiquement les entrées neuves (successCount=0, ex. ajout manuel) hors du cache — elles n'auraient alors JAMAIS l'occasion
+      // d'accumuler du succès. Le cache doit contenir TOUT le stock actif ; c'est le trust score + tirage pondéré (`weightedPick`) qui
+      // arbitre la qualité au moment du choix, pas un ORDER BY + LIMIT qui exclurait déjà les nouveaux venus en amont.
+      select: {
+        id: true,
+        url: true,
+        protocol: true,
+        ip: true,
+        port: true,
+        country: true,
+        pool: true,
+        provider: true,
+        countryFormat: true,
+        successCount: true,
+        failureCount: true,
+        averageLatency: true,
+      },
     });
-    const poolNames = distinctPools.map((p) => p.pool);
-    if (poolNames.length === 0) return [];
-    const chunks = await Promise.all(
-      poolNames.map((poolName) =>
-        this.prisma.backendProxy.findMany({
-          where: { isWorking: true, pool: poolName },
-          // PAS de `take`/tri par successCount ici : une pool déjà bien
-          // fournie en proxies performants (successCount élevé) tronquerait
-          // sinon systématiquement les entrées neuves (successCount=0, ex.
-          // ajout manuel) hors du cache — elles n'auraient alors JAMAIS
-          // l'occasion d'accumuler du succès, quel que soit le nombre de
-          // requêtes traitées depuis. Le cache doit contenir TOUT le stock
-          // actif de la pool ; c'est le trust score + tirage pondéré
-          // (`weightedPick`) qui arbitre la qualité au moment du choix, pas
-          // un ORDER BY + LIMIT qui exclurait déjà les nouveaux venus en amont.
-          select: {
-            id: true,
-            url: true,
-            protocol: true,
-            ip: true,
-            port: true,
-            country: true,
-            pool: true,
-            provider: true,
-            countryFormat: true,
-            successCount: true,
-            failureCount: true,
-            averageLatency: true,
-          },
-        }),
-      ),
-    );
-    return chunks.flat().map((p) => this.mapDbProxy(p)).filter(Boolean) as UpstreamProxy[];
+    return rows.map((p) => this.mapDbProxy(p)).filter(Boolean) as UpstreamProxy[];
   }
 
   /**
