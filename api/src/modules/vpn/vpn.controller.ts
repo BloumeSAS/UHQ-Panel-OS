@@ -63,19 +63,22 @@ export class VpnController {
       sources.push({ id: sourceId, provider: 'vpngate', countries, perCountry, pool: body.pool ?? '', enabled: true, expiresDays: body.expiresDays });
       await this.vpn.setSources(sources);
     }
-    const imported = await this.vpn.importConfigs(
+    const r = await this.vpn.importConfigs(
       best.map((s) => ({ kind: 'openvpn' as const, config: s.config, host: s.ip, port: s.port, country: s.countryCode })),
-      { pool: body?.pool || null, provider: 'VPNGate', sourceId, expiresDays: body?.expiresDays },
+      { pool: body?.pool || null, provider: 'VPNGate', sourceId, expiresDays: body?.expiresDays, urgent: true },
     );
-    return { status: 'success', found: best.length, imported };
+    return { status: 'success', found: best.length, ...r };
   }
 
   @Audited('vpn.import')
   @Post('import')
-  async importManual(@Body() body: { text?: string; pool?: string; country?: string; expiresDays?: number }) {
+  async importManual(@Body() body: { text?: string; files?: unknown; pool?: string; country?: string; expiresDays?: number }) {
     const text = String(body?.text ?? '');
-    if (text.length > 20_000_000) throw new BadRequestException('Texte trop volumineux');
-    const r = await this.vpn.importText(text, { pool: body?.pool || null, country: body?.country, expiresDays: body?.expiresDays });
+    // Fichiers choisis dans le panel : un élément par fichier (les concaténer n'en importait qu'un).
+    const files = Array.isArray(body?.files) ? body.files.map((f) => (typeof f === 'string' ? f : '')) : [];
+    if (files.length > 5000) throw new BadRequestException('Trop de fichiers (5000 maximum par import)');
+    if (files.reduce((n, f) => n + f.length, text.length) > 20_000_000) throw new BadRequestException('Texte trop volumineux');
+    const r = await this.vpn.importText(text, { pool: body?.pool || null, country: body?.country, expiresDays: body?.expiresDays, files });
     if (r.parsed === 0) {
       throw new BadRequestException('Aucune configuration reconnue (OpenVPN .ovpn, WireGuard .conf ou liens vless:// vmess:// trojan:// ss:// hy2://)');
     }
@@ -107,7 +110,7 @@ export class VpnController {
       const prev = await this.vpn.previewUrl(url);
       if (prev.total === 0) throw new Error('aucune configuration reconnue à cette adresse');
       const r = await this.vpn.syncOneUrl(url, max, body?.pool ?? null, sourceId, body?.expiresDays);
-      return { status: 'success', found: prev.total, imported: r };
+      return { status: 'success', found: prev.total, ...r };
     } catch (e) {
       throw new BadRequestException(`Import impossible : ${(e as Error).message}`);
     }
