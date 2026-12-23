@@ -2,10 +2,12 @@ import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/commo
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { AsnResponse, Reader } from 'mmdb-lib';
 import { SettingsService } from '../../config/settings.service';
 import { fetchPublicText } from '../vpn/vpn.service';
-import { CidrIndex, FLAG, IntelType, INTEL_TYPES, typesOfFlags } from './cidr-trie';
+import { CidrIndex, FLAG, formatCidr, IntelType, INTEL_TYPES, parseCidr, typesOfFlags } from './cidr-trie';
 
 /** Listes publiques par défaut (mises à jour chaque jour par leurs auteurs) : plages de VPN, d'hébergeurs et sorties Tor. */
 export const DEFAULT_LISTS: { type: IntelType; url: string }[] = [
@@ -23,6 +25,16 @@ const GEOLITE_MIRRORS = [
   'https://raw.githubusercontent.com/P3TERX/GeoLite.mmdb/download/GeoLite2-ASN.mmdb',
 ];
 const MAX_DB_BYTES = 120_000_000;
+
+/** Coupe la réception dès que le plafond est dépassé, sans attendre d'avoir tout reçu. */
+async function* capped(source: AsyncIterable<Buffer>) {
+  let received = 0;
+  for await (const chunk of source) {
+    received += chunk.length;
+    if (received > MAX_DB_BYTES) throw new Error('fichier trop gros');
+    yield chunk;
+  }
+}
 
 interface ListMeta {
   type: IntelType;
@@ -184,14 +196,17 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
         if (!force && m.updatedAt && now - m.updatedAt < REFRESH_AFTER_MS) continue;
         try {
           const text = await fetchPublicText(w.url);
-          let n = 0;
-          const probe = new CidrIndex();
-          for (const line of text.split(/\r?\n/)) if (probe.add(line, FLAG[w.type])) n++;
+          // Seules les plages reconnues sont gardées, sous leur forme canonique : rien d'autre du fichier distant n'atteint le disque.
+          const ranges: string[] = [];
+          for (const line of text.split(/\r?\n/)) {
+            const cidr = parseCidr(line);
+            if (cidr) ranges.push(formatCidr(cidr));
+          }
           // Garde-fou : une page d'erreur (aucune plage) n'écrase jamais une liste valide.
-          if (n === 0) throw new Error('aucune plage reconnue');
-          fs.writeFileSync(path.join(this.dir, m.file), text, { mode: 0o600 });
+          if (ranges.length === 0) throw new Error('aucune plage reconnue');
+          fs.writeFileSync(path.join(this.dir, m.file), ranges.join('\n'), { mode: 0o600 });
           m.updatedAt = now;
-          m.entries = n;
+          m.entries = ranges.length;
           m.error = undefined;
           changed = true;
         } catch (e) {
@@ -221,15 +236,16 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
     if (!force && g.lastTryAt && now - g.lastTryAt < 3600_000) return;
     g.lastTryAt = now;
     const errors: string[] = [];
+    const tmp = path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp');
     for (const url of GEOLITE_MIRRORS) {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(120_000), headers: { 'User-Agent': 'UHQ-Panel' } });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = Buffer.from(await res.arrayBuffer());
-        if (data.length < 1_000_000 || data.length > MAX_DB_BYTES) throw new Error(`taille inattendue (${data.length} octets)`);
+        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        await pipeline(Readable.fromWeb(res.body as any), capped, fs.createWriteStream(tmp, { mode: 0o600 }));
+        const data = fs.readFileSync(tmp);
+        if (data.length < 1_000_000) throw new Error(`taille inattendue (${data.length} octets)`);
         const reader = new Reader<AsnResponse>(data); // valide la base avant de remplacer l'ancienne
-        fs.writeFileSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), data, { mode: 0o600 });
-        fs.renameSync(path.join(this.dir, 'GeoLite2-ASN.mmdb.tmp'), path.join(this.dir, 'GeoLite2-ASN.mmdb'));
+        fs.renameSync(tmp, path.join(this.dir, 'GeoLite2-ASN.mmdb'));
         this.geo = reader;
         g.updatedAt = now;
         g.sizeBytes = data.length;
@@ -237,6 +253,7 @@ export class LocalIntelService implements OnModuleInit, OnModuleDestroy {
         this.logger.log(`GeoLite2-ASN mise à jour (${Math.round(data.length / 1024)} Ko).`);
         return;
       } catch (e) {
+        fs.rmSync(tmp, { force: true });
         errors.push(`${new URL(url).hostname} : ${(e as Error).message}`);
       }
     }
