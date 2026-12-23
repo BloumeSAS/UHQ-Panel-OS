@@ -43,18 +43,20 @@ export function purgeDeadVpn(prisma: PrismaService, keepIds: string[]): Promise<
 }
 
 /**
- * Ramène le stock à `cap` configurations (0 = sans limite). Gardés dans l'ordre : fichiers importés à la main et lignes blacklistées,
- * puis ceux qui marchent, puis les jamais essayés, puis ceux en échec ; à état égal, UN par serveur (adresse + port + protocole) d'abord.
+ * Ramène le stock à `cap` configurations (0 = sans limite). Gardés dans l'ordre : fichiers importés à la main, lignes blacklistées et
+ * imports pas encore essayés (`pending`), puis ceux qui marchent, puis les jamais essayés, puis ceux en échec ; à état égal, UN par
+ * serveur (adresse + port + protocole) d'abord.
  */
-export async function capVpn(prisma: PrismaService, cap: number): Promise<number> {
+export async function capVpn(prisma: PrismaService, cap: number, pending: string[] = []): Promise<number> {
   if (cap <= 0 || (await countVpn(prisma)) <= cap) return 0;
   const keep = await prisma.$queryRaw<{ id: string }[]>`
     SELECT id FROM (
       SELECT id, "lastChecked",
-        CASE WHEN "isBlacklisted" OR ("vpnKind" <> 'link' AND COALESCE(tags, '') NOT LIKE 'vpnsrc:%') THEN 0 ELSE 1 END AS protege,
+        CASE WHEN "isBlacklisted" OR p.pid IS NOT NULL OR ("vpnKind" <> 'link' AND COALESCE(tags, '') NOT LIKE 'vpnsrc:%') THEN 0 ELSE 1 END AS protege,
         CASE WHEN "isWorking" THEN 0 WHEN "failCount" = 0 THEN 1 WHEN "failCount" < 3 THEN 2 ELSE 3 END AS etat,
         row_number() OVER (PARTITION BY ip, port, protocol ORDER BY "isWorking" DESC, "failCount", "lastChecked" DESC, id) AS rang_serveur
-      FROM "BackendProxy" WHERE "vpnKind" IS NOT NULL
+      FROM "BackendProxy" LEFT JOIN unnest(${pending}::text[]) AS p(pid) ON p.pid = id
+      WHERE "vpnKind" IS NOT NULL
     ) AS x
     ORDER BY protege, etat, rang_serveur, "lastChecked" DESC, id
     LIMIT ${cap}`;
