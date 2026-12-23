@@ -6,7 +6,7 @@ import { register } from 'node:module';
 register(
   'data:text/javascript,export async function resolve(s, c, next) { try { return await next(s, c); } catch (e) { if (!s.startsWith(".")) throw e; return next(s + ".ts", c); } }',
 );
-const { parseVpnInputs, parseVpnText } = await import('../src/modules/vpn/configs.ts');
+const { parseSubscription, parseVpnInputs, parseVpnText } = await import('../src/modules/vpn/configs.ts');
 
 const ovpn = (host: string, extra = '') => `client\ndev tun\nproto udp\nremote ${host} 1194\n${extra}<ca>\nAAAA\n</ca>\n`;
 const wg = (host: string) => `[Interface]\nPrivateKey = k-${host}\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = p\nEndpoint = ${host}:51820\n`;
@@ -43,4 +43,27 @@ test('la liste blanche OpenVPN s’applique à chaque fichier', () => {
 test('grosse liste dans un fichier : pas de débordement de pile', () => {
   const big = Array.from({ length: 200_000 }, (_, i) => link(`h${i}.example`)).join('\n');
   assert.equal(parseVpnInputs('', [big]).parsed.length, 200_000);
+});
+
+test('textes piégés : temps linéaire (un texte quadratique figeait tout le processus)', () => {
+  const n = 100_000;
+  const hostile = [
+    `[Interface]\n[Peer]\nEndpoint=a${' '.repeat(n)}b\n`,
+    `ss://${'/'.repeat(n)}x`,
+    `${'\n'.repeat(n)}x`,
+    `${'\u2028'.repeat(n)}x`,
+    `${'remote\n'.repeat(n)}`,
+  ];
+  for (const input of hostile) {
+    const t = performance.now();
+    parseSubscription(input);
+    assert.ok(performance.now() - t < 2000, `trop lent sur « ${input.slice(0, 20)} »`);
+  }
+});
+
+test('les écritures courantes restent reconnues (indentation, BOM, CRLF, IPv6, « / » final)', () => {
+  const one = (s: string) => parseSubscription(s).map((p) => `${p.kind}:${p.host}:${p.port}`);
+  assert.deepEqual(one('\ufeff  remote a.example 443\r\n<ca>\r\nAAAA\r\n</ca>\r\n'), ['openvpn:a.example:443']);
+  assert.deepEqual(one('[Interface]\r\nPrivateKey = k\r\n[Peer]\r\n\tEndpoint  =  [2001:db8::1]:51820  \r\n'), ['wireguard:2001:db8::1:51820']);
+  assert.deepEqual(one(`ss://${Buffer.from('aes-128-gcm:pw').toString('base64')}@b.example:8388///#x`), ['link:b.example:8388']);
 });
