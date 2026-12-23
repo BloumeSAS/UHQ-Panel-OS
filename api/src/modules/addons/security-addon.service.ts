@@ -17,7 +17,7 @@ interface PanelConfig {
 }
 
 /**
- * Pont vers l'addon Sécurité (empreinte d'appareil BloumeID / ThumbmarkJS / FingerprintJS / Fingerprint.com).
+ * Pont vers l'addon Sécurité (empreinte d'appareil avec l'instance BloumeID de l'admin).
  * Addon inactif = aucune vérification (comportement historique). Addon actif : le navigateur joint un `securityToken`
  * (obtenu par le SDK de l'addon) à la connexion / l'inscription / « mot de passe oublié », et le panel demande la décision
  * à l'addon (clé API du panel). Addon injoignable : politique `failOpen` de l'addon (par défaut on laisse passer).
@@ -95,7 +95,7 @@ export class SecurityAddonService implements OnModuleInit, OnModuleDestroy {
     return { ...s.cfg.protect, badge: s.cfg.badge };
   }
 
-  /** Origines à autoriser dans la CSP (serveur BloumeID, Fingerprint.com) — lecture synchrone du cache. */
+  /** Origines à autoriser dans la CSP (instance BloumeID) — lecture synchrone du cache. */
   cspScript(): string[] { return this.cache.enabled ? this.cache.cfg?.csp.script ?? [] : []; }
   cspConnect(): string[] { return this.cache.enabled ? this.cache.cfg?.csp.connect ?? [] : []; }
 
