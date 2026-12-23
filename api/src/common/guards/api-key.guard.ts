@@ -13,6 +13,7 @@ import { SettingsService } from '../../config/settings.service';
 import { PrismaService } from '../../database/prisma.service';
 import { SCOPES_KEY } from '../decorators/scopes.decorator';
 import { t } from '../utils/i18n';
+import { effectiveScopes } from '../utils/api-scopes';
 
 /**
  * Authentification de l'API legacy `/api/v1` par **clé API** (configurée et
@@ -57,6 +58,7 @@ export class ApiKeyGuard implements CanActivate {
 
     const keys = await this.prisma.apiKey.findMany({
       where: { keyPrefix, isActive: true },
+      include: { user: { select: { role: true, isActive: true, expiresAt: true } } },
     });
 
     let activeKey: any = null;
@@ -77,6 +79,12 @@ export class ApiKeyGuard implements CanActivate {
       throw new UnauthorizedException('API key expired');
     }
 
+    // Une clé ne vaut jamais plus que son propriétaire : compte désactivé ou expiré = clé refusée, comme la connexion au panel.
+    const owner = activeKey.user;
+    if (!owner?.isActive || (owner.expiresAt && owner.expiresAt < new Date())) {
+      throw new UnauthorizedException(t('errors.apiKeyInvalid'));
+    }
+
     // Mise à jour asynchrone du dernier usage
     void this.prisma.apiKey
       .update({
@@ -85,9 +93,9 @@ export class ApiKeyGuard implements CanActivate {
       })
       .catch(() => {});
 
-    // Vérification des scopes
+    // Vérification des scopes : ceux enregistrés, limités au rôle ACTUEL du propriétaire.
+    const keyScopes = effectiveScopes(activeKey.scopes, owner.role);
     if (requiredScopes && requiredScopes.length > 0) {
-      const keyScopes: string[] = JSON.parse(activeKey.scopes);
       const hasAllScopes = requiredScopes.every((scope) => keyScopes.includes(scope));
       if (!hasAllScopes) {
         throw new ForbiddenException('Insufficient API key permissions (scopes)');
@@ -95,7 +103,7 @@ export class ApiKeyGuard implements CanActivate {
     }
 
     // Attache les informations à la requête
-    (req as any).apiKey = activeKey;
+    (req as any).apiKey = { ...activeKey, user: undefined, scopes: JSON.stringify(keyScopes) };
     (req as any).user = { id: activeKey.userId, role: 'USER' };
 
     return true;
