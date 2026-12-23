@@ -729,6 +729,8 @@ const fr: Language = {
     'settings.vpnRotateMinutesHint': "0 = pas de rotation (les mêmes tunnels restent actifs). Défaut 10.",
     'settings.vpnRotatePercent': "Part des tunnels remplacée à chaque rotation (%)",
     'settings.vpnRotatePercentHint': "Défaut 34 %. Les connexions en cours dans un tunnel remplacé sont coupées : évitez une valeur très élevée avec une rotation courte.",
+    'settings.vpnMaxStored': 'VPN conservés au maximum',
+    'settings.vpnMaxStoredHint': 'Défaut 50 000 (0 = sans limite, déconseillé : le panel ralentit). Au-delà, les moins utiles sont supprimés définitivement : on garde d\'abord ceux qui marchent, puis un par serveur parmi les jamais essayés. Les morts (3 échecs) et les copies exactes (même configuration sous un autre nom) sont aussi retirés. Vos fichiers OpenVPN / WireGuard importés à la main sont gardés.',
     'settings.vpnShardSize': "Tunnels par processus sing-box",
     'settings.vpnShardSizeHint': "Nombre de tunnels V2Ray / WireGuard regroupés dans un même processus sing-box (50 par défaut). Un processus coûte environ 55 Mo, quel que soit le nombre de tunnels qu'il porte : 500 tunnels à 50 par processus = 10 processus (≈ 570 Mo mesurés), à 100 par processus = 5 processus (≈ 290 Mo), contre ≈ 26 Go avec un processus par tunnel. Maximum 500. 1 = un processus par tunnel (ancien comportement).",
     'settings.integrations': 'Intégrations',
