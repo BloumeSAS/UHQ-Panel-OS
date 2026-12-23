@@ -86,6 +86,15 @@ export function parseCidr(line: string): ParsedCidr | null {
   return { ...ip, len };
 }
 
+/** Forme canonique d'une plage, reconstruite à partir des nombres lus : sert à n'écrire sur disque que des plages validées. */
+export function formatCidr(c: ParsedCidr): string {
+  const addr =
+    c.v === 4
+      ? Array.from(c.bytes).join('.')
+      : Array.from({ length: 8 }, (_, i) => ((c.bytes[i * 2] << 8) | c.bytes[i * 2 + 1]).toString(16)).join(':');
+  return `${addr}/${c.len}`;
+}
+
 /** Arbre binaire d'une famille d'adresses (32 ou 128 bits). */
 export class CidrTrie {
   private left: Int32Array;
