@@ -148,7 +148,7 @@ export class PanelUserController {
       const [u] = await this.prisma.$transaction([
         this.prisma.panelUser.update({ where: { id }, data }),
         // Nouveau mot de passe posé par un admin : les connexions en cours de ce compte tombent (pas celle de l'admin).
-        ...(dto.password !== undefined ? revokeLogins(this.prisma, id, currentToken) : []),
+        ...(data.passwordHash ? revokeLogins(this.prisma, id, currentToken) : []),
       ]);
       const action = dto.role !== undefined ? 'user.role.update' : 'user.update';
       void this.auditService
