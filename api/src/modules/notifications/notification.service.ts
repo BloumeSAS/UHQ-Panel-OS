@@ -175,7 +175,7 @@ export class NotificationService {
           });
           if (res.statusCode >= 400) {
             this.logger.warn(`Discord webhook returned status ${res.statusCode}: ${await res.body.text()}`);
-          }
+          } else await res.body.dump();
         } catch (err) {
           this.logger.error(`Failed to send Discord webhook alert: ${err.message}`);
         }
@@ -194,7 +194,7 @@ export class NotificationService {
           });
           if (res.statusCode >= 400) {
             this.logger.warn(`Slack webhook returned status ${res.statusCode}: ${await res.body.text()}`);
-          }
+          } else await res.body.dump();
         } catch (err) {
           this.logger.error(`Failed to send Slack webhook alert: ${err.message}`);
         }
@@ -213,7 +213,7 @@ export class NotificationService {
           });
           if (res.statusCode >= 400) {
             this.logger.warn(`BloumeChat webhook returned status ${res.statusCode}: ${await res.body.text()}`);
-          }
+          } else await res.body.dump();
         } catch (err) {
           this.logger.error(`Failed to send BloumeChat webhook alert: ${err.message}`);
         }
@@ -345,6 +345,26 @@ export class NotificationService {
     };
 
     await this.dispatch({ discord: discordPayload, slack: slackPayload });
+  }
+
+  /**
+   * Morts d'un lot du checker : au-delà de quelques-uns, UN seul résumé. Avant, chaque proxy écrivait une ligne de journal et envoyait un
+   * webhook — des dizaines de milliers en quelques heures (journaux illisibles, Discord/Slack bloquant l'adresse).
+   */
+  async notifyProxiesDead(urls: string[], reason: string): Promise<void> {
+    const now = Date.now();
+    const fresh = urls.filter((u) => now - (this.proxyDeadCache.get(u) || 0) >= 60 * 60 * 1000);
+    if (fresh.length <= 5) {
+      for (const u of fresh) await this.notifyProxyDead(u, reason);
+      return;
+    }
+    for (const u of fresh) this.proxyDeadCache.set(u, now);
+    const text = `${fresh.length} proxies hors ligne (${reason})`;
+    this.logger.warn(text);
+    await this.dispatch({
+      discord: { username: 'UHQ Panel OS Alerts', embeds: [{ title: '🚨 Proxies Offline', description: text, color: 16711680, timestamp: new Date().toISOString() }] },
+      slack: { text },
+    });
   }
 
   /**
