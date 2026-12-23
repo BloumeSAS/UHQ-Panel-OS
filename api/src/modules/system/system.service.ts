@@ -12,6 +12,7 @@ import { isCloudflareIp, isPrivateIp } from '../../common/utils/ip-range';
 import { RingBufferLogger } from '../logs/ring-buffer.logger';
 import * as os from 'os';
 import { APP_VERSION } from '../../version';
+import { nextBaseline, PoolState, poolState } from './pool-state';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'info';
 export interface Check {
@@ -475,6 +476,46 @@ export class SystemService {
 
   // ───────────────────────────── État public ─────────────────────────────
 
+  /** Niveau habituel de proxies fonctionnels par catégorie (moyenne glissante en mémoire) : sert à repérer une chute brutale. */
+  private readonly categoryBaseline = new Map<string, number>();
+
+  /** État par catégorie, sans aucun chiffre. */
+  private async categoryStates(): Promise<{ name: string; state: PoolState }[]> {
+    const pools = await this.prisma.proxyPool.findMany({ select: { name: true, alwaysOnline: true }, orderBy: { name: 'asc' }, take: 100 });
+    if (!pools.length) return [];
+    const group = (working: boolean) =>
+      this.prisma.backendProxy.groupBy({ by: ['pool'], where: { pool: { not: null }, isBlacklisted: false, ...(working ? { isWorking: true } : {}) }, _count: { _all: true } });
+    const [all, up] = await Promise.all([group(false), group(true)]);
+    const count = (rows: { pool: string | null; _count: { _all: number } }[]) => new Map(rows.map((r) => [r.pool ?? '', r._count._all]));
+    const totals = count(all);
+    const working = count(up);
+    return pools.map((p) => {
+      const total = totals.get(p.name) ?? 0;
+      const ok = working.get(p.name) ?? 0;
+      const baseline = this.categoryBaseline.get(p.name);
+      const state = poolState(total, ok, baseline, p.alwaysOnline);
+      this.categoryBaseline.set(p.name, nextBaseline(baseline, ok));
+      return { name: p.name.slice(0, 40), state };
+    });
+  }
+
+  /** Tunnels VPN (null = aucun VPN configuré). */
+  private async vpnState(): Promise<PoolState | null> {
+    const total = await this.prisma.backendProxy.count({ where: { vpnKind: { not: null }, isBlacklisted: false } });
+    if (!total) return null;
+    const up = await this.prisma.backendProxy.count({ where: { vpnKind: { not: null }, isBlacklisted: false, isWorking: true } });
+    return up === 0 ? 'outage' : up < total / 2 ? 'degraded' : 'operational';
+  }
+
+  /** Vérification automatique en retard : dernier cycle plus vieux que 3 intervalles + 30 min (null = checker non lancé automatiquement). */
+  private async checkerOk(): Promise<boolean | null> {
+    if (!this.settings.getBool('checkerAutoStartEnabled')) return null;
+    const last = await this.prisma.jobRun.findFirst({ where: { kind: 'checker' }, orderBy: { startedAt: 'desc' }, select: { startedAt: true, durationMs: true } });
+    if (!last) return null;
+    const limit = 3 * (this.settings.getNumber('proxyCheckInterval') || 900) * 1000 + 30 * 60_000;
+    return Date.now() - (last.startedAt.getTime() + last.durationMs) < limit;
+  }
+
   /** Page d'état publique (désactivée par défaut) : volontairement sans aucun chiffre ni détail interne. */
   async publicStatus() {
     if (!this.settings.getBool('statusPageEnabled')) throw new NotFoundException();
@@ -512,6 +553,9 @@ export class SystemService {
       for (const p of pools) ports.push({ id: `pool:${p.port}`, label: p.name.slice(0, 40), port: p.port!, ok: (await probe('127.0.0.1', p.port!, 800)).ok });
     }
     const addonsDown = addons.some((a) => !a.ok);
+    const [categories, vpn, checker] = dbOk
+      ? await Promise.all([this.categoryStates().catch(() => []), this.vpnState().catch(() => null), this.checkerOk().catch(() => null)])
+      : [[], null, null];
     const overall = !dbOk || !engine ? 'outage' : poolOk && !addonsDown && ports.every((p) => p.ok) ? 'operational' : 'degraded';
     const body = {
       status: overall,
@@ -526,6 +570,9 @@ export class SystemService {
       ],
       addons,
       ports,
+      categories,
+      vpn,
+      checker,
     };
     this.statusCache = { at: Date.now(), body };
     return body;
