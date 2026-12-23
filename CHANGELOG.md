@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.33.x
 
+### v2.33.3 — Sécurité : changer de mot de passe déconnecte les autres appareils
+- **Sécurité** : changer ou réinitialiser un mot de passe ferme désormais les autres sessions ; les journaux et le tableau de bord en direct vérifient la session et le rôle actuel. Les clés API ne sont pas révoquées : supprimez-les si un compte a été compromis. Merci à SWAN-HTET-NAING pour le signalement.
+- [UHQ Panel OS v2.33.3](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.3)
+
 ### v2.33.2 — Sécurité : les clés API respectent les droits de leur propriétaire
 - **Sécurité (mise à jour recommandée)** : un compte USER pouvait donner à sa clé API un droit réservé aux administrateurs (`read:pool`) et lire la liste du pool ; les clés d'un compte désactivé ou expiré restaient acceptées. Corrigé, y compris pour les clés déjà créées. Merci à Ugur Celik (ucsurf) pour le signalement.
 - [UHQ Panel OS v2.33.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.2)
