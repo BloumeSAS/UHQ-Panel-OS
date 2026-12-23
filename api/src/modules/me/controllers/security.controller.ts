@@ -25,6 +25,7 @@ import { SettingsService } from '../../../config/settings.service';
 import { AuditService } from '../../audit/audit.service';
 import { TotpEnableDto, TotpVerifyDto, ChangePasswordDto } from '../../../common/dto/security.dto';
 import { generateRecoveryCodes, hashRecoveryCodes } from '../../../common/utils/recovery-codes';
+import { revokeLogins } from '../../../common/utils/sessions';
 
 @ApiTags('panel-security')
 @ApiBearerAuth()
@@ -59,10 +60,12 @@ export class SecurityController {
     const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
     if (!valid) throw new BadRequestException('Mot de passe actuel incorrect');
 
-    await this.prisma.panelUser.update({
-      where: { id: me.id },
-      data: { passwordHash: await bcrypt.hash(dto.newPassword, 10) },
-    });
+    const currentToken = (req.headers?.authorization || '').replace('Bearer ', '');
+    // Les autres appareils sont déconnectés : sinon un jeton volé survit au changement de mot de passe.
+    await this.prisma.$transaction([
+      this.prisma.panelUser.update({ where: { id: me.id }, data: { passwordHash: await bcrypt.hash(dto.newPassword, 10) } }),
+      ...revokeLogins(this.prisma, me.id, currentToken),
+    ]);
     await this.auditService.log({
       userId: me.id,
       userEmail: me.email,
