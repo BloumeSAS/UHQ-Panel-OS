@@ -1,9 +1,11 @@
 'use strict';
-// Banc d'essai VPN : N faux serveurs Shadowsocks locaux (un seul processus sing-box), N lignes de pool, le VRAI VpnService.
+// Banc d'essai VPN : N faux serveurs Shadowsocks locaux (un seul processus sing-box), N lignes de pool, le VRAI VpnService et une VRAIE base
+// (DATABASE_URL, schéma déjà appliqué — sa table des proxies est VIDÉE).
 require('reflect-metadata');
 const fs = require('fs'), net = require('net'), http = require('http'), cp = require('child_process');
 const N = Number(process.env.N || 250), SHARD = String(process.env.SHARD || '1'), TIMEOUT = Number(process.env.TIMEOUT || 600);
 const BASE = 21000;
+const { PrismaClient } = require('@prisma/client');
 const DEAD = Number(process.env.DEAD || 0); // part de VPN morts (serveur muet), ex. 0.9
 const { VpnService } = require('/app/dist/modules/vpn/vpn.service');
 
@@ -26,14 +28,10 @@ const farmProc = cp.spawn('sing-box', ['run', '-c', FARM], { stdio: 'ignore' });
 const rows = [];
 for (let i = 0; i < N; i++) {
   const cred = Buffer.from('aes-128-gcm:pw' + i).toString('base64');
-  rows.push({ id: 'id' + String(i).padStart(4, '0'), vpnKind: 'link', country: 'FR', isWorking: false, failCount: 0, successCount: 0, lastChecked: null, archived: false, isBlacklisted: false, protocol: 'ss', vpnConfig: `ss://${cred}@127.0.0.1:${BASE + i}#t${i}` });
+  rows.push({ id: 'id' + String(i).padStart(4, '0'), url: 'vpn://link/bench/' + i, ip: '127.0.0.1', port: BASE + i, provider: 'VPN', vpnKind: 'link', country: 'FR', isWorking: false, protocol: 'ss', vpnConfig: `ss://${cred}@127.0.0.1:${BASE + i}#t${i}` });
 }
 if (DEAD > 0) for (let i = 0; i < N; i++) if ((i % 100) < DEAD * 100) { const r = rows[i]; const c = Buffer.from('aes-128-gcm:pw' + i).toString('base64'); r.vpnConfig = `ss://${c}@10.255.255.1:${BASE + i}#dead`; }
-const prisma = { backendProxy: {
-  deleteMany: async () => ({ count: 0 }), updateMany: async () => ({ count: 0 }), delete: async () => ({}), createMany: async () => ({ count: 0 }),
-  findMany: async (a) => { const w = (a && a.where) || {}; if (w.id && w.id.in) return rows.filter((r) => w.id.in.includes(r.id)); if (w.protocol) return []; return rows; },
-  update: async ({ where, data }) => { const r = rows.find((x) => x.id === where.id); if (r) { if (typeof data.isWorking === 'boolean') r.isWorking = data.isWorking; if (data.failCount && typeof data.failCount === 'object') r.failCount++; if (data.failCount === 0) r.failCount = 0; r.lastChecked = new Date(); } return r; },
-} };
+const prisma = new PrismaClient();
 const vals = { vpnMaxTunnels: String(process.env.MAXT || N), vpnRotateMinutes: String(process.env.ROTATE || '0'), vpnRotatePercent: '34', vpnShardSize: SHARD, vpnSources: '[]' };
 const settings = { get: (k) => vals[k] ?? '', getNumber: (k) => Number(vals[k] ?? 0), getBool: () => false, setMany: async () => {} };
 
@@ -55,7 +53,10 @@ function socksFetch(port, host, dport, path) {
 (async () => {
   await sleep(1500);
   fs.mkdirSync('/tmp/vpn', { recursive: true });
+  await prisma.backendProxy.deleteMany({});
+  await prisma.backendProxy.createMany({ data: rows });
   const svc = new VpnService(prisma, settings);
+  svc.stockReady = true; // le service démarre ici sans son entretien initial (rien à nettoyer)
   const farmMb = rss('sing-box').mb;
   const t0 = Date.now(); let lastLog = 0;
   for (;;) {
