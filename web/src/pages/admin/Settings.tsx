@@ -201,6 +201,7 @@ export default function Settings() {
         'vpnLocalLists',
         'invitationsEnabled',
         'skipDeadProxies',
+        'deadProxyPurgeManual',
         'checkerAutoStartEnabled',
         'checkerPrioritizeUnknownCountry',
         'scraperAutoStartEnabled',
@@ -726,6 +727,21 @@ export default function Settings() {
                   <Input value={form.deadProxyMaxRetries ?? ''} onChange={(e) => set('deadProxyMaxRetries', e.target.value)} placeholder="3" />
                 </F>
               </Grid>
+            )}
+
+            <Grid>
+              <F label={t('settings.deadProxyPurge')} hint={t('settings.deadProxyPurgeHint')}>
+                <select value={form.deadProxyPurge || 'off'} onChange={(e) => set('deadProxyPurge', e.target.value)} className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm">
+                  <option value="off">{t('settings.deadProxyPurgeOff')}</option>
+                  <option value="archived">{t('settings.deadProxyPurgeArchived')}</option>
+                  <option value="ko">{t('settings.deadProxyPurgeKo')}</option>
+                </select>
+              </F>
+            </Grid>
+            {(form.deadProxyPurge === 'archived' || form.deadProxyPurge === 'ko') && (
+              <Row>
+                <Toggle label={t('settings.deadProxyPurgeManual')} hint={t('settings.deadProxyPurgeManualHint')} k="deadProxyPurgeManual" form={form} set={set} />
+              </Row>
             )}
 
             <Separator label={t('settings.checkerBehavior')} />
@@ -2062,15 +2078,13 @@ function NodesSettingsCard() {
   );
 }
 
-// ── Sécurité (addon Security : empreinte d'appareil BloumeID / ThumbmarkJS / FingerprintJS / Fingerprint.com) ──
+// ── Sécurité (addon Security : empreinte d'appareil avec l'instance BloumeID de l'admin, clés obligatoires) ──
 
 interface SecuritySettings {
   mode: 'monitor' | 'enforce'; protectLogin: boolean; protectRegister: boolean; protectForgot: boolean; requireToken: boolean; failOpen: boolean;
   exemptAdmins: boolean; blockThreshold: number; flagThreshold: number; blockBots: boolean; blockTampering: boolean; blockVpn: boolean;
   maxAccountsPerDevice: number; maxSignupsPerDeviceDay: number; showBadge: boolean; retentionDays: number;
-  engineBloumeid: boolean; engineThumbmark: boolean; engineFingerprintjs: boolean;
-  bloumeidServerEnabled: boolean; bloumeidEndpoint: string; bloumeidPublicKey: string; bloumeidSecretKey: string;
-  fpProEnabled: boolean; fpProPublicKey: string; fpProSecretKey: string; fpProRegion: 'eu' | 'us' | 'ap';
+  bloumeidEndpoint: string; bloumeidPublicKey: string; bloumeidSecretKey: string;
 }
 
 function SecuritySettingsCard() {
@@ -2101,6 +2115,20 @@ function SecuritySettingsCard() {
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">{t('settings.extSecHint')}</p>
       <div className="rounded-md border bg-muted/20 p-3 space-y-3">
+        <Label className="text-sm font-medium">{t('settings.extSecBloumeidServer')}</Label>
+        <p className="text-xs text-muted-foreground">{t('settings.extSecBloumeidServerHint')}</p>
+        <a href="https://github.com/BloumeSAS/BloumeID" target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-primary underline">github.com/BloumeSAS/BloumeID</a>
+        <ol className="list-decimal space-y-1 pl-4 text-xs text-muted-foreground">
+          <li>{t('settings.extSecStep1')}</li>
+          <li>{t('settings.extSecStep2').replace('{domain}', window.location.hostname)}</li>
+          <li>{t('settings.extSecStep3')}</li>
+        </ol>
+        <F label={t('settings.extSecBloumeidEndpoint')}><Input value={s.bloumeidEndpoint} onChange={(e) => set('bloumeidEndpoint', e.target.value)} placeholder="https://id.votre-domaine.fr" /></F>
+        <F label={t('settings.extSecPublicKey')}><Input value={s.bloumeidPublicKey} onChange={(e) => set('bloumeidPublicKey', e.target.value)} placeholder="bid_pub_…" /></F>
+        <F label={t('settings.extSecSecretKey')}><AddonSecretField slug="security" k="bloumeidSecretKey" value={s.bloumeidSecretKey} set={(v) => set('bloumeidSecretKey', v)} placeholder="bid_sec_…" /></F>
+        {!(s.bloumeidEndpoint && s.bloumeidPublicKey && s.bloumeidSecretKey) && <p className="text-xs font-medium text-amber-600 dark:text-amber-400">{t('settings.extSecRequired')}</p>}
+      </div>
+      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
         <Label className="text-sm font-medium">{t('settings.extSecProtection')}</Label>
         <F label={t('settings.extSecMode')} hint={t('settings.extSecModeHint')}>
           <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={s.mode} onChange={(e) => set('mode', e.target.value as SecuritySettings['mode'])}>
@@ -2128,31 +2156,6 @@ function SecuritySettingsCard() {
         {sw('blockBots', t('settings.extSecBlockBots'))}
         {sw('blockTampering', t('settings.extSecBlockTampering'), t('settings.extSecBlockTamperingHint'))}
         {sw('blockVpn', t('settings.extSecBlockVpn'), t('settings.extSecBlockVpnHint'))}
-      </div>
-      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
-        <Label className="text-sm font-medium">{t('settings.extSecEngines')}</Label>
-        <p className="text-xs text-muted-foreground">{t('settings.extSecEnginesHint')}</p>
-        {sw('engineBloumeid', 'BloumeID (@bloume/id)', t('settings.extSecBloumeidHint'))}
-        {sw('engineThumbmark', 'ThumbmarkJS')}
-        {sw('engineFingerprintjs', 'FingerprintJS (open source)')}
-      </div>
-      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
-        <div className="flex items-center justify-between"><Label className="text-sm font-medium">{t('settings.extSecBloumeidServer')}</Label><Switch checked={s.bloumeidServerEnabled} onCheckedChange={(v) => set('bloumeidServerEnabled', v)} /></div>
-        <p className="text-xs text-muted-foreground">{t('settings.extSecBloumeidServerHint')}</p>
-        <F label={t('settings.extSecBloumeidEndpoint')}><Input value={s.bloumeidEndpoint} onChange={(e) => set('bloumeidEndpoint', e.target.value)} placeholder="https://id.votre-domaine.fr" /></F>
-        <F label={t('settings.extSecPublicKey')}><Input value={s.bloumeidPublicKey} onChange={(e) => set('bloumeidPublicKey', e.target.value)} placeholder="bid_pub_…" /></F>
-        <F label={t('settings.extSecSecretKey')}><AddonSecretField slug="security" k="bloumeidSecretKey" value={s.bloumeidSecretKey} set={(v) => set('bloumeidSecretKey', v)} placeholder="bid_sec_…" /></F>
-      </div>
-      <div className="rounded-md border bg-muted/20 p-3 space-y-3">
-        <div className="flex items-center justify-between"><Label className="text-sm font-medium">Fingerprint.com Pro</Label><Switch checked={s.fpProEnabled} onCheckedChange={(v) => set('fpProEnabled', v)} /></div>
-        <p className="text-xs text-muted-foreground">{t('settings.extSecFpProHint')}</p>
-        <F label={t('settings.extSecPublicKey')}><Input value={s.fpProPublicKey} onChange={(e) => set('fpProPublicKey', e.target.value)} /></F>
-        <F label={t('settings.extSecSecretKey')}><AddonSecretField slug="security" k="fpProSecretKey" value={s.fpProSecretKey} set={(v) => set('fpProSecretKey', v)} /></F>
-        <F label={t('settings.extSecRegion')}>
-          <select className="h-9 rounded-md border border-input bg-background px-3 text-sm" value={s.fpProRegion} onChange={(e) => set('fpProRegion', e.target.value as SecuritySettings['fpProRegion'])}>
-            <option value="eu">Europe (eu)</option><option value="us">États-Unis / US</option><option value="ap">Asie / Asia (ap)</option>
-          </select>
-        </F>
       </div>
       <div className="flex justify-end"><Button type="button" onClick={save} disabled={saving}>{t('common.save')}</Button></div>
     </div>
