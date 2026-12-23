@@ -25,6 +25,8 @@ const en = {
     forbiddenRole: "Access restricted",
     apiKeyMissing: "API key not configured",
     apiKeyInvalid: "Invalid API key",
+    apiScopeUnknown: "Unknown API key scope",
+    apiScopeForbidden: "This scope is reserved to administrators",
     adminOnly: "Administrators only",
     tokenRequired: "Missing token",
     captchaFailed: "Captcha verification failed",
