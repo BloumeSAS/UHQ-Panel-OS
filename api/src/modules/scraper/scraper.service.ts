@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
@@ -345,27 +346,22 @@ export class ScraperService implements OnModuleInit {
   }
 
   private async backgroundGeo(): Promise<void> {
+    // Les VPN en sont exclus : leur pays est celui de la SORTIE du tunnel, lu à la connexion.
     const missing = await this.prisma.backendProxy.findMany({
-      where: { country: 'Unknown' },
+      where: { country: 'Unknown', vpnKind: null },
+      select: { ip: true },
       take: 50_000,
     });
     if (missing.length === 0) return;
     this.logger.log(`Background geo: resolving ${missing.length} IPs`);
     const map = await this.geo.resolveBatch(missing.map((p) => p.ip));
-    const groups: Record<string, string[]> = {};
-    for (const [ip, cc] of Object.entries(map)) {
-      if (!groups[cc]) groups[cc] = [];
-      groups[cc].push(ip);
-    }
-    for (const [cc, ips] of Object.entries(groups)) {
-      const CHUNK = 500;
-      for (let i = 0; i < ips.length; i += CHUNK) {
-        await this.prisma.backendProxy.updateMany({
-          where: { ip: { in: ips.slice(i, i + CHUNK) }, country: 'Unknown' },
-          data: { country: cc },
-        });
-        await new Promise((r) => setTimeout(r, 100));
-      }
+    const found = Object.entries(map);
+    // Une lecture de la table par lot de 2 000 adresses (`ip` n'est pas indexée : avant, une par pays ET par lot).
+    for (let i = 0; i < found.length; i += 2000) {
+      const values = Prisma.join(found.slice(i, i + 2000).map(([ip, cc]) => Prisma.sql`(${ip}::text, ${cc}::text)`));
+      await this.prisma.$executeRaw`
+        UPDATE "BackendProxy" AS b SET country = v.cc FROM (VALUES ${values}) AS v(ip, cc) WHERE b.ip = v.ip AND b.country = 'Unknown'`;
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
 
