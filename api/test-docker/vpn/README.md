@@ -11,4 +11,7 @@ Image jetable avec sing-box : `docker build -t uhqtest-singbox api/test-docker/v
    doublons, plafond atteint). Variables `LIVE`, `BACKLOG`, `SHARD`.
 2. **Panel complet** : `docker build -t uhqtest-panel .`, réseau + `postgres:16-alpine` + `farm.cjs` (faux VPN) + le panel (`SETUP_TOKEN=off`), puis
    `python e2e.py <ip de la ferme> 500` (installation, import, attente des tunnels, création d'un compte proxy) et des `curl -x` via le port proxy.
+Pour ces `curl -x`, lancer la ferme avec `--add-host fake.internet:127.0.0.1` et viser `http://fake.internet/echo` ou `/line`, et vérifier le
+CONTENU de la réponse (une erreur 502 n'est pas vide). `ip-api.com` ne convient pas : le moteur résout le nom lui-même et envoie l'IP réelle à la
+ferme, qui ne peut pas la joindre.
 Nettoyer ensuite : `docker rm -f uhqtest-*`, `docker network rm uhqtest-net`. Ne jamais toucher aux conteneurs `uhq-demo-*`, `uhqrec-*`, `bcrec-*`, `bloumeid-*`.
