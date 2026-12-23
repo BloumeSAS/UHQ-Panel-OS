@@ -8,6 +8,8 @@ import { IncomingMessage } from 'http';
 import { JwtService } from '@nestjs/jwt';
 import { Logger } from '@nestjs/common';
 import { LiveSnapshotService } from './live-snapshot.service';
+import { PrismaService } from '../../database/prisma.service';
+import { isStaffSession } from '../../common/utils/sessions';
 
 /** Flux « en direct » du tableau de bord : un instantané COMPLET et cohérent toutes les 2 s (voir LiveSnapshotService). */
 @WebSocketGateway({
@@ -15,12 +17,14 @@ import { LiveSnapshotService } from './live-snapshot.service';
 })
 export class MonitoringGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private readonly logger = new Logger(MonitoringGateway.name);
-  private readonly clients = new Set<WebSocket>();
+  private readonly clients = new Map<WebSocket, string>(); // connexion → jeton, revérifié en cours de route
   private interval: NodeJS.Timeout | null = null;
+  private ticks = 0;
 
   constructor(
     private readonly jwt: JwtService,
     private readonly snapshots: LiveSnapshotService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async handleConnection(client: WebSocket, req: IncomingMessage) {
@@ -35,15 +39,16 @@ export class MonitoringGateway implements OnGatewayConnection, OnGatewayDisconne
     }
 
     try {
-      const payload = this.jwt.verify(token) as { role?: string };
-      // Le flux contient la liste des comptes actifs et des statistiques internes : réservé ADMIN / SUPPORT
-      // (un jeton « 2FA en attente » n'a pas de rôle, un simple utilisateur n'a pas à le recevoir).
-      if (payload.role !== 'ADMIN' && payload.role !== 'SUPPORT') {
-        this.logger.warn('WS Connection rejected: insufficient role');
+      this.jwt.verify(token);
+      // Le flux contient la liste des comptes actifs et des statistiques internes : réservé ADMIN / SUPPORT. Session et rôle
+      // sont lus EN BASE (le rôle écrit dans le jeton date de la connexion ; un jeton « 2FA en attente » n'a pas de session).
+      if (!(await isStaffSession(this.prisma, token))) {
+        this.logger.warn('WS Connection rejected: no valid staff session');
         client.close(4003, 'Forbidden');
         return;
       }
-      this.clients.add(client);
+      if (client.readyState !== WebSocket.OPEN) return; // parti pendant la vérification
+      this.clients.set(client, token);
       this.logger.log(`WS Client connected (${this.clients.size} active)`);
 
       // Send initial data immediately
@@ -73,14 +78,24 @@ export class MonitoringGateway implements OnGatewayConnection, OnGatewayDisconne
   private startBroadcasting() {
     this.interval = setInterval(async () => {
       try {
+        if (++this.ticks % 15 === 0) await this.dropRevoked(); // toutes les 30 s
         const payload = JSON.stringify({ event: 'stats', data: await this.snapshots.get() });
-        for (const client of this.clients) {
+        for (const client of this.clients.keys()) {
           if (client.readyState === WebSocket.OPEN) client.send(payload);
         }
       } catch (err) {
         this.logger.error(`Broadcasting stats failed: ${err.message}`);
       }
     }, 2000); // every 2 seconds
+  }
+
+  /** Ferme les flux dont la session a été coupée (ou les droits retirés) depuis l'ouverture. */
+  private async dropRevoked() {
+    for (const [client, token] of this.clients) {
+      if (await isStaffSession(this.prisma, token)) continue;
+      this.clients.delete(client);
+      client.close(4001, 'Unauthorized: session revoked');
+    }
   }
 
   private async sendToClient(client: WebSocket) {
