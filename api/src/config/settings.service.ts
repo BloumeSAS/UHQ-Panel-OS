@@ -168,6 +168,8 @@ export const SETTING_DEFS = {
   panelUrl: { def: '', env: 'PANEL_URL', secret: false },
   // Autorise les proxies amont du pool PARTAGÉ sur des adresses privées (RFC 1918). Loopback / lien-local : toujours refusés.
   vpnMaxTunnels: { def: '100', env: 'VPN_MAX_TUNNELS', secret: false },
+  // Configurations VPN conservées au maximum (0 = sans limite) : au-delà, les moins utiles sont supprimées (modules/vpn/stock.ts).
+  vpnMaxStored: { def: '50000', env: 'VPN_MAX_STORED', secret: false },
   vpnRotateMinutes: { def: '10', env: 'VPN_ROTATE_MINUTES', secret: false },
   vpnRotatePercent: { def: '34', env: 'VPN_ROTATE_PERCENT', secret: false },
   // sing-box (V2Ray, WireGuard…) : nombre de tunnels par processus (1 = un processus par tunnel). Un processus Go coûte ~25 Mo au repos.
