@@ -134,6 +134,8 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() checkerTimeout?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) skipDeadProxies?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() deadProxyMaxRetries?: string;
+  @ApiPropertyOptional() @IsOptional() @IsIn(['off', 'archived', 'ko']) deadProxyPurge?: string;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) deadProxyPurgeManual?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) checkerAutoStartEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) scraperAutoStartEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) checkerPrioritizeUnknownCountry?: boolean;
