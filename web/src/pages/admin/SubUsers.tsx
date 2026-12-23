@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2, List, Copy, Check, Pencil, Tag, Calendar, Zap, CheckSquare, Square, RotateCcw, ChevronLeft, ChevronRight, Upload, Link2, Ban, Eye, BarChart3, Globe2, Search, PlugZap, Code2, LifeBuoy, Network as NetworkIcon } from 'lucide-react';
 import { SlideOver } from '@/components/SlideOver';
 import { AddonPageBar } from '@/components/AddonPageBar';
-import { CountryFlag } from '@/components/CountryFlag';
+import { CountryFlags } from '@/components/CountryFlag';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { api, apiError } from '@/lib/api';
 import { useT } from '@/lib/i18n';
@@ -390,8 +390,8 @@ export default function SubUsers() {
                         )}
                       </div>
                     </TD>
-                    <TD className="font-mono text-xs">{u.username}</TD>
-                    <TD className="font-mono text-xs">{u.password}</TD>
+                    <TD className="font-mono text-xs"><Secret value={u.username} /></TD>
+                    <TD className="font-mono text-xs"><Secret value={u.password} /></TD>
                     <TD>
                       <span className="text-sm">
                         {u.active_threads}/{u.threads_limit}
@@ -607,8 +607,8 @@ function QuickView({
       </div>
 
       <div className="space-y-2 text-sm">
-        <QRow label="Username" value={subUser.username} />
-        <QRow label="Password" value={subUser.password} />
+        <QRow label="Username" value={subUser.username} secret />
+        <QRow label="Password" value={subUser.password} secret />
         <QRow label="Threads" value={String(subUser.threads_limit)} />
         <div className="flex items-center justify-between gap-2 py-1 border-b border-dashed">
           <span className="text-muted-foreground text-xs">Pays</span>
@@ -642,59 +642,21 @@ function QuickView({
   );
 }
 
-function QRow({ label, value }: { label: string; value: string }) {
+function QRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
   return (
     <div className="flex items-center justify-between gap-2 py-1 border-b border-dashed last:border-0">
       <span className="text-muted-foreground text-xs">{label}</span>
-      <span className="font-mono text-xs truncate max-w-[220px]">{value}</span>
+      <span className="font-mono text-xs truncate max-w-[220px]">{secret ? <Secret value={value} /> : value}</span>
     </div>
   );
 }
 
-// Liste de pays affichée en drapeaux : au-delà de quelques entrées, le texte
-// brut ("NL,FR,DE,GB,RU,...") débordait la cellule/ligne. On n'affiche plus
-// que les premiers drapeaux inline, avec un "+N" cliquable ouvrant la liste
-// complète en modal quand il y en a trop.
-const COUNTRY_FLAGS_INLINE_MAX = 8;
-
-function CountryFlags({ value }: { value: string | null }) {
-  const [open, setOpen] = useState(false);
-  if (!value) return <span className="text-muted-foreground">—</span>;
-  const codes = value.split(',').map((c) => c.trim()).filter(Boolean);
-  if (codes.length === 0) return <span className="text-muted-foreground">—</span>;
-
-  const shown = codes.slice(0, COUNTRY_FLAGS_INLINE_MAX);
-  const rest = codes.length - shown.length;
-
+/** Identifiant / mot de passe floutés (regards par-dessus l'épaule, captures) : nets au survol ou au focus (tactile, clavier). */
+function Secret({ value, className = '' }: { value: string; className?: string }) {
   return (
-    <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="inline-flex items-center gap-1 hover:opacity-75 transition-opacity"
-        title={codes.join(', ')}
-      >
-        {shown.map((c, i) => (
-          <CountryFlag key={`${c}-${i}`} code={c} />
-        ))}
-        {rest > 0 && <span className="ml-1 text-xs font-medium text-muted-foreground">+{rest}</span>}
-      </button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Pays sélectionnés ({codes.length})</DialogTitle>
-          </DialogHeader>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 max-h-[60vh] overflow-y-auto py-2">
-            {codes.map((c, i) => (
-              <div key={`${c}-${i}`} className="flex flex-col items-center gap-1 rounded-md border border-border p-2 text-xs">
-                <CountryFlag code={c} className="h-5 w-7" />
-                <span className="font-mono">{c}</span>
-              </div>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
-    </>
+    <span tabIndex={0} className={`inline-block cursor-default select-none rounded blur-[5px] transition-[filter] duration-150 hover:select-text hover:blur-none focus:select-text focus:blur-none ${className}`}>
+      {value}
+    </span>
   );
 }
 
