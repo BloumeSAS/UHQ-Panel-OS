@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CidrIndex, FLAG, parseCidr, parseIp, typesOfFlags } from '../src/modules/proxy-engine/cidr-trie.ts';
+import { CidrIndex, FLAG, formatCidr, parseCidr, parseIp, typesOfFlags } from '../src/modules/proxy-engine/cidr-trie.ts';
 
 test('parseIp : IPv4, IPv6, IPv4 mappée, invalides', () => {
   assert.deepEqual([...parseIp('1.2.3.4')!.bytes], [1, 2, 3, 4]);
@@ -49,4 +49,14 @@ test('volume : 200 000 plages, recherches correctes', () => {
   assert.equal(idx.ranges, 200_000);
   assert.equal(idx.lookup('3.13.63.200'), FLAG.datacenter);
   assert.equal(idx.lookup('200.1.1.1'), 0);
+});
+
+test('la forme écrite sur disque se relit à l’identique et ne garde rien du texte d’origine', () => {
+  for (const line of ['10.0.0.0/8  # commentaire', '203.0.113.7', '2001:db8::/32 ; note', '::1', '::ffff:1.2.3.4/120', '0.0.0.0/0']) {
+    const parsed = parseCidr(line)!;
+    const written = formatCidr(parsed);
+    assert.match(written, /^[0-9a-f.:]+\/\d{1,3}$/);
+    assert.deepEqual(parseCidr(written), parsed, line);
+  }
+  assert.equal(formatCidr(parseCidr('203.0.113.7 <script>')!), '203.0.113.7/32');
 });
