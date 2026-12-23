@@ -18,6 +18,7 @@ import {
   Input,
   Label,
 } from '@/components/ui';
+import { CountryFlags } from '@/components/CountryFlag';
 import { ConnectionDialog } from '@/components/ConnectionDialog';
 import { FailuresDialog } from '@/components/FailuresDialog';
 import {
@@ -342,7 +343,7 @@ function AccountCard({
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           <Fact label={t('sub.threads')} value={p.threads_limit > 0 ? String(p.threads_limit) : t('me.unlimited')} />
           <Fact label={t('me.speed')} value={p.bandwidth_limit ? `${p.bandwidth_limit} ${t('me.kbps')}` : t('me.unlimited')} />
-          <Fact label={t('sub.country')} value={p.country_filter || t('me.anyCountry')} />
+          <Fact label={t('sub.country')} value={<CountryFlags value={p.country_filter} empty={t('me.anyCountry')} />} />
           <Fact
             label={t('me.expiry')}
             value={expiry ? `${expiry.toLocaleDateString()}${daysLeft !== null && daysLeft > 0 ? ` · ${fillText(t('me.daysLeft'), { n: String(daysLeft) })}` : ''}` : t('me.noExpiry')}
@@ -392,7 +393,7 @@ function ActionBtn({ icon: Icon, label, title, color, onClick }: { icon: typeof 
   );
 }
 
-function Fact({ label, value, tone }: { label: string; value: string; tone?: 'warn' | 'bad' }) {
+function Fact({ label, value, tone }: { label: string; value: React.ReactNode; tone?: 'warn' | 'bad' }) {
   const cls = tone === 'bad' ? 'text-red-600 dark:text-red-400' : tone === 'warn' ? 'text-amber-600 dark:text-amber-400' : 'text-foreground';
   return (
     <div className="min-w-0">
