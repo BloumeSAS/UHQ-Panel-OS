@@ -15,6 +15,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../../database/prisma.service';
+import { revokeLogins } from '../../../common/utils/sessions';
 import { SettingsService } from '../../../config/settings.service';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
@@ -383,15 +384,11 @@ export class PanelAuthController {
       throw new BadRequestException(t('errors.tokenInvalid'));
     }
 
-    await this.prisma.panelUser.update({
-      where: { id: record.userId },
-      data: { passwordHash: await bcrypt.hash(body.password, 10) },
-    });
-
-    await this.prisma.passwordResetToken.update({
-      where: { id: record.id },
-      data: { usedAt: new Date() },
-    });
+    // Toutes les connexions tombent, et ce lien (comme les autres encore valables) devient inutilisable.
+    await this.prisma.$transaction([
+      this.prisma.panelUser.update({ where: { id: record.userId }, data: { passwordHash: await bcrypt.hash(body.password, 10) } }),
+      ...revokeLogins(this.prisma, record.userId),
+    ]);
 
     return { status: 'success', message: 'Mot de passe réinitialisé.' };
   }
