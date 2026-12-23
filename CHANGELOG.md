@@ -2,6 +2,15 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.31.x
+
+### v2.31.0 — Purge des KO, états par catégorie, sécurité BloumeID
+- Comptes proxy : identifiants et mots de passe floutés, révélés au survol ; filtre pays limité à 3 drapeaux puis « +N ».
+- Purge automatique des proxies KO (Paramètres → Scraper & checker), désactivée par défaut : morts définitifs ou tous les KO.
+- Addon Statut 1.2.0 : état par catégorie de proxies (menu déroulant) et nouvelles détections (catégories, VPN, checker, lenteurs, instabilité).
+- **Addon Sécurité 2.0.0 (changement cassant)** : BloumeID uniquement, URL et clés obligatoires ; la protection est coupée tant qu'il n'est pas configuré.
+- [UHQ Panel OS v2.31.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.31.0)
+
 ## v2.30.x
 
 ### v2.30.3 — Sécurité : blocage de domaines et paiements Stripe
