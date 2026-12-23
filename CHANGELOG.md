@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.33.x
 
+### v2.33.2 — Sécurité : les clés API respectent les droits de leur propriétaire
+- **Sécurité (mise à jour recommandée)** : un compte USER pouvait donner à sa clé API un droit réservé aux administrateurs (`read:pool`) et lire la liste du pool ; les clés d'un compte désactivé ou expiré restaient acceptées. Corrigé, y compris pour les clés déjà créées. Merci à Ugur Celik (ucsurf) pour le signalement.
+- [UHQ Panel OS v2.33.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.2)
+
 ### v2.33.1 — Sécurité : un texte VPN piégé ne peut plus figer le panel
 - **Sécurité** : une configuration VPN mal formée ou piégée (import ou liste publique) pouvait figer le panel et le moteur proxy ; sa lecture prend maintenant quelques millisecondes. Mise à jour recommandée.
 - [UHQ Panel OS v2.33.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.1)
