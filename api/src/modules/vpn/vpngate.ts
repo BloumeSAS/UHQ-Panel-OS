@@ -34,7 +34,7 @@ export function parseVpnGateCsv(csv: string): VpnGateServer[] {
     } catch {
       continue;
     }
-    if (!/^\s*remote\s+/im.test(config)) continue;
+    if (!/^[ \t\u00a0\ufeff]*remote[ \t\u00a0]+/im.test(config)) continue;
     const ep = ovpnEndpoint(config);
     out.push({
       host: c[0],
