@@ -2,12 +2,12 @@
 
 ## Supported versions
 
-Only the latest minor release line receives security fixes. Always run the most recent version (the panel shows it in its footer and offers one-click updates).
+Only the [latest release](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/latest) receives security fixes. Always run the most recent version (the panel shows it in its footer and offers one-click updates).
 
 | Version | Supported |
 |---|---|
-| 2.18.x (latest) | ✅ |
-| < 2.18 | ❌ — please update |
+| Latest release | ✅ |
+| Any older version | ❌ — please update |
 
 Official add-ons follow the same rule: only their latest release is supported.
 
@@ -37,6 +37,8 @@ Please include:
 
 We will keep you informed, credit you in the release notes if you wish, and publish a GitHub Security Advisory once a fix is available.
 
+Fixed issues are listed in the [published security advisories](https://github.com/BloumeSAS/UHQ-Panel-OS/security/advisories).
+
 ## Scope
 
 In scope: this repository (API, panel, proxy engine, Docker image) and the official add-ons (`BloumeSAS/UHQ-Addon-*`).
@@ -53,6 +55,7 @@ Out of scope: vulnerabilities in third-party services, issues requiring a compro
 ## Hardening tips for operators
 
 - Keep the panel up to date and enable automatic backups.
+- If an account is compromised, change its password **and delete its API keys**: a password change ends the sessions but does not revoke API keys.
 - Enable 2FA for every administrator.
 - Put the panel behind HTTPS (Coolify / Traefik) and keep the database private.
 - Use the IP ban list, automatic bans and the IP allow-list (Security → IP bans).
