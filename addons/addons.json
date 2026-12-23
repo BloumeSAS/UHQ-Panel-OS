@@ -276,7 +276,7 @@
     },
     "name": "Status",
     "slug": "status",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "description": "Page de statut publique : disponibilité sur 90 jours, incidents et maintenances, détection automatique des pannes et des redéploiements, alertes e-mail, Discord et Slack.",
     "icon": "Activity",
     "repository": "https://github.com/BloumeSAS/UHQ-Addon-Status",
@@ -288,6 +288,7 @@
     ],
     "features": [
       "Page publique avec disponibilité sur 90 jours par composant",
+      "Détail du pool par catégorie (menu déroulant), détection des catégories, VPN et lenteurs",
       "Détection automatique des pannes, redéploiements et redémarrages",
       "Incidents et maintenances planifiées publiés à la main",
       "Alertes e-mail (abonnés), administrateurs, Discord et Slack",
@@ -298,8 +299,8 @@
   {
     "name": "Security",
     "slug": "security",
-    "version": "1.1.0",
-    "description": "Protection de la connexion, de l'inscription et du mot de passe oublié par empreinte d'appareil : BloumeID (open source), ThumbmarkJS, FingerprintJS et Fingerprint.com en option. Robots, navigateurs falsifiés, multi-comptes, appareils bannis.",
+    "version": "2.0.0",
+    "description": "Protection de la connexion, de l'inscription et du mot de passe oublié par empreinte d'appareil avec votre instance BloumeID (open source, auto-hébergée, clés obligatoires) : robots, navigateurs falsifiés, multi-comptes, appareils bannis.",
     "icon": "ShieldCheck",
     "free": true,
     "official": true,
@@ -317,9 +318,9 @@
       "bloumeid"
     ],
     "features": [
-      "Empreinte d'appareil BloumeID (104 signaux, open source)",
-      "ThumbmarkJS et FingerprintJS inclus, Fingerprint.com Pro en option",
-      "Détection des robots, navigateurs falsifiés et outils d'automatisation",
+      "BloumeID auto-hébergé uniquement (clés obligatoires)",
+      "Vérification côté serveur, résultat à usage unique",
+      "Détection des robots, navigateurs falsifiés, VPN et Tor",
       "Limite de comptes et d'inscriptions par appareil, appareils bannis",
       "Mode observation ou protection active, administrateurs jamais bloqués",
       "Réglages dans Paramètres → Extensions"
