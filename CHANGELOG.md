@@ -2,6 +2,15 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.33.x
+
+### v2.33.0 — VPN : imports testés tout de suite, plusieurs fichiers d'un coup
+- **VPN importés testés tout de suite** : un import depuis le panel passe avant le stock en attente, et la fenêtre suit sa progression (testés, fonctionnent, IP déjà prise, ne répondent pas).
+- **Doublons affichés à l'import** : nombre de copies ignorées et de configurations refusées.
+- **Plusieurs fichiers d'un coup** : chaque fichier `.ovpn`, `.conf` ou `.txt` est importé (avant : un seul fichier OpenVPN / WireGuard) ; les fichiers non reconnus sont nommés.
+- Un VPN importé n'est plus retiré par la limite de stock avant d'avoir été essayé.
+- [UHQ Panel OS v2.33.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.0)
+
 ## v2.32.x
 
 ### v2.32.0 — VPN : panel rapide avec un très gros stock (50 000 conservés au maximum)
