@@ -57,6 +57,7 @@ export class LiveSnapshotService {
   private inflight: Promise<LiveSnapshot> | null = null;
 
   private pool: { at: number; total: number; working: number; banned: number } | null = null;
+  private poolRefresh: Promise<{ at: number; total: number; working: number; banned: number }> | null = null;
   private today: { at: number; bytes: number; requests: number; top: { hostname: string; requests: number }[] } | null = null;
   private readonly users = new Map<string, UserMeta>();
 
@@ -82,14 +83,18 @@ export class LiveSnapshotService {
     return this.inflight;
   }
 
-  private async poolCounts() {
-    if (this.pool && Date.now() - this.pool.at < 4000) return this.pool;
-    const [total, working, banned] = await Promise.all([
-      this.prisma.backendProxy.count(),
-      this.prisma.backendProxy.count({ where: { isWorking: true, isBlacklisted: false } }),
-      this.prisma.backendProxy.count({ where: { isBlacklisted: true } }),
-    ]);
-    this.pool = { at: Date.now(), total, working, banned };
+  /** Compteurs du pool : UNE lecture de la table (au lieu de trois), la dernière valeur connue est servie pendant le recalcul. */
+  private poolCounts() {
+    if (this.pool && Date.now() - this.pool.at < 10_000) return this.pool;
+    this.poolRefresh ??= this.prisma.$queryRaw<{ total: number; working: number; banned: number }[]>`
+      SELECT count(*)::int AS total,
+             count(*) FILTER (WHERE "isWorking" AND NOT "isBlacklisted")::int AS working,
+             count(*) FILTER (WHERE "isBlacklisted")::int AS banned
+      FROM "BackendProxy"`
+      .then(([r]) => (this.pool = { at: Date.now(), total: r.total, working: r.working, banned: r.banned }))
+      .finally(() => (this.poolRefresh = null));
+    if (!this.pool) return this.poolRefresh;
+    void this.poolRefresh.catch(() => undefined);
     return this.pool;
   }
 
