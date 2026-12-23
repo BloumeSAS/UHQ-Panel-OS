@@ -13,9 +13,9 @@ import { toast } from '@/lib/toast';
  * (`/api/v1/me/*`, côté serveur) sont TOUJOURS filtrés par propriétaire
  * — une clé USER ne peut jamais voir/modifier les comptes proxy d'un
  * autre utilisateur. `read:pool` et `read:users`/`write:users` donnent
- * une vue panel-wide (pool partagé, autres comptes) — réservées ADMIN,
- * une clé USER ne pourrait de toute façon rien en faire (les routes
- * correspondantes exigent la clé maître, pas une clé à portée réduite).
+ * une vue panel-wide (pool partagé, autres comptes) — réservées ADMIN :
+ * le serveur les refuse aux autres comptes (api/src/common/utils/api-scopes.ts),
+ * cette liste ne fait que les masquer.
  */
 const USER_SCOPES = ['read:proxies', 'write:proxies', 'read:stats'];
 const ADMIN_ONLY_SCOPES = ['read:pool', 'read:users', 'write:users'];
