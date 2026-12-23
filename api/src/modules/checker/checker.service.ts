@@ -7,6 +7,7 @@ import { UpstreamProxy } from '../proxy-engine/types';
 import { NotificationService } from '../notifications/notification.service';
 import { extractCleanIpPort, isValidIPv4 } from '../../common/utils/proxy-parse';
 import { JobCoordinatorService } from '../../common/job-coordinator.service';
+import { parsePurgeMode, purgeWhere } from './dead-purge';
 
 /**
  * Port of `app/proxy_engine/checker.py::ProxyChecker`. Pulls a large slice of
@@ -298,6 +299,7 @@ export class CheckerService implements OnModuleInit {
           },
         })
         .catch((e) => this.logger.debug(`JobRun(checker) non enregistré : ${e}`));
+      await this.purgeDead(aliveCount).catch((e) => this.logger.error(`Purge des KO échouée: ${e}`));
     } finally {
       this.running = false;
       this.jobs.release('checker');
@@ -347,6 +349,24 @@ export class CheckerService implements OnModuleInit {
       void this.notificationService.notifyProxyDead(row.url, 'Manual check failed');
     }
     return { id, alive: effectiveAlive, latencyMs: result.latencyMs, country: effectiveAlive ? result.country : null };
+  }
+
+  /**
+   * Purge automatique des proxies morts (setting `deadProxyPurge`), à la fin d'un cycle. Sautée si le cycle n'a trouvé aucun
+   * proxy vivant : c'est le signe d'une panne réseau du serveur, pas d'un pool réellement mort.
+   */
+  private async purgeDead(aliveCount: number): Promise<void> {
+    const mode = parsePurgeMode(this.settings.get('deadProxyPurge'));
+    if (mode === 'off') return;
+    if (aliveCount === 0) {
+      this.logger.warn('Purge des KO ignorée : aucun proxy vivant sur ce cycle (panne réseau probable).');
+      return;
+    }
+    const keepPools = (await this.prisma.proxyPool.findMany({ where: { OR: [{ alwaysOnline: true }, { checkerEnabled: false }] }, select: { name: true } })).map((p) => p.name);
+    const where = purgeWhere(mode, { includeManual: this.settings.getBool('deadProxyPurgeManual'), keepPools });
+    if (!where) return;
+    const res = await this.prisma.withRetry(() => this.prisma.backendProxy.deleteMany({ where }));
+    if (res.count) this.logger.log(`Purge automatique (${mode === 'ko' ? 'tous les KO' : 'morts définitifs'}) : ${res.count} proxies supprimés.`);
   }
 
   /**
