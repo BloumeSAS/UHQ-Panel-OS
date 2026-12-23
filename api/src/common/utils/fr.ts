@@ -25,6 +25,8 @@ const fr = {
     forbiddenRole: "Accès réservé",
     apiKeyMissing: "Clé API non configurée",
     apiKeyInvalid: "Clé API invalide",
+    apiScopeUnknown: "Portée de clé API inconnue",
+    apiScopeForbidden: "Cette portée est réservée aux administrateurs",
     adminOnly: "Accès réservé aux administrateurs",
     tokenRequired: "Token manquant",
     captchaFailed: "Vérification captcha échouée",
