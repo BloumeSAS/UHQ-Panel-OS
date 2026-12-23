@@ -19,6 +19,7 @@ import { JwtAuthGuard } from '../../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../../common/guards/roles.guard';
 import { Roles } from '../../../common/decorators/roles.decorator';
 import { PrismaService } from '../../../database/prisma.service';
+import { isStaffSession } from '../../../common/utils/sessions';
 import { RingBufferLogger } from '../ring-buffer.logger';
 import { resolveLogDir } from '../file-appender';
 import { t } from '../../../common/utils/i18n';
@@ -133,26 +134,26 @@ export class PanelLogsController {
     const off = RingBufferLogger.onLog((e) => {
       res.write(`data: ${JSON.stringify(e)}\n\n`);
     });
-    const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+    const ping = setInterval(async () => {
+      // Session coupée ou droits retirés depuis l'ouverture : le flux s'arrête (une base qui hoquette ne le coupe pas).
+      if (!(await isStaffSession(this.prisma, token).catch(() => true))) return res.end();
+      res.write(': ping\n\n');
+    }, 25000);
 
-    req.on('close', () => {
+    // `res` et non `req` : se déclenche aussi quand c'est nous qui fermons le flux.
+    res.on('close', () => {
       clearInterval(ping);
       off();
-      res.end();
     });
   }
 
   private async assertAdmin(token: string): Promise<void> {
     if (!token) throw new UnauthorizedException(t('errors.tokenRequired'));
-    let payload: { sub: string };
     try {
-      payload = await this.jwt.verifyAsync(token);
+      await this.jwt.verifyAsync(token);
     } catch {
       throw new UnauthorizedException(t('errors.tokenInvalid'));
     }
-    const user = await this.prisma.panelUser.findUnique({ where: { id: payload.sub } });
-    if (!user || !user.isActive || (user.role !== 'ADMIN' && user.role !== 'SUPPORT')) {
-      throw new UnauthorizedException(t('errors.adminOnly'));
-    }
+    if (!(await isStaffSession(this.prisma, token))) throw new UnauthorizedException(t('errors.adminOnly'));
   }
 }
