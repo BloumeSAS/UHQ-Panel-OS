@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Globe2, Loader2, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Globe2, Loader2, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react';
 import { api, apiError } from '@/lib/api';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
@@ -18,7 +18,13 @@ interface Status {
   };
   counts?: { up: number; starting: number; total: number; exitIps: number; duplicates?: number };
   tunnels: { id: string; kind: string; state: string; error?: string; exitIp?: string; latencyMs?: number }[];
+  lastImport?: { total: number; pending: number; ok: number; duplicates: number; failed: number } | null;
   sources: { id: string; provider?: 'vpngate' | 'url'; url?: string; max?: number; countries: string[]; perCountry: number; pool: string; enabled: boolean }[];
+}
+interface Imported {
+  imported: number;
+  duplicates?: number;
+  rejected?: number;
 }
 interface Country {
   code: string;
@@ -47,8 +53,11 @@ const L = {
     urlMax: 'Nombre maximum de VPN (0 = tous)',
     urlMulti: 'Plusieurs adresses possibles (une par ligne). Les liens GitHub (github.com/…/blob/…) sont convertis automatiquement en fichier brut.',
     files: 'Importer des fichiers (.txt, .ovpn, .conf…)',
-    filesLoaded: '{n} fichier(s) chargé(s)',
-    filesTooBig: 'Fichier trop volumineux (20 Mo maximum au total).',
+    filesLoaded: '{n} fichier(s) prêt(s) à importer',
+    filesTooBig: 'Fichiers trop volumineux (20 Mo maximum au total) ou trop nombreux (5000 maximum).',
+    filesClear: 'Tout retirer',
+    fileRemove: 'Retirer {name}',
+    filesUnreadable: '{n} fichier(s) non reconnu(s), non importé(s) : {names}',
     urlFound: '{n} configuration(s) trouvée(s)',
     urlNone: 'Aucune configuration reconnue à cette adresse.',
     tabState: 'Sources & état',
@@ -69,7 +78,14 @@ const L = {
     preview: 'Aperçu',
     import: 'Importer',
     imported: '{n} VPN ajouté(s).',
-    manualHelp: 'Collez un fichier OpenVPN (.ovpn), une configuration WireGuard (.conf) ou une liste de liens vless:// vmess:// trojan:// ss:// hy2:// (un par ligne).',
+    dupIgnored: '{n} doublon(s) ignoré(s).',
+    refused: '{n} refusé(s) (illisibles).',
+    testing: 'Test en cours…',
+    lastImport: 'Dernier import : {done}/{total} testés',
+    lastOk: '{n} fonctionnent',
+    lastDup: '{n} avec une IP déjà prise',
+    lastFail: '{n} ne répondent pas',
+    manualHelp: 'Collez une liste de liens vless:// vmess:// trojan:// ss:// hy2:// (un par ligne) ou une seule configuration OpenVPN / WireGuard. Pour plusieurs configurations, choisissez les fichiers (.ovpn, .conf, .txt) : chacun est importé. Testés dès l’import ; les copies exactes sont ignorées.',
     country: 'Pays (code à 2 lettres, facultatif — détecté sinon)',
     sources: 'Sources automatiques',
     noSources: 'Aucune source automatique.',
@@ -97,8 +113,11 @@ const L = {
     urlMax: 'Maximum number of VPNs (0 = all)',
     urlMulti: 'Several addresses allowed (one per line). GitHub links (github.com/…/blob/…) are converted to the raw file automatically.',
     files: 'Import files (.txt, .ovpn, .conf…)',
-    filesLoaded: '{n} file(s) loaded',
-    filesTooBig: 'File too large (20 MB maximum in total).',
+    filesLoaded: '{n} file(s) ready to import',
+    filesTooBig: 'Files too large (20 MB maximum in total) or too many (5000 maximum).',
+    filesClear: 'Remove all',
+    fileRemove: 'Remove {name}',
+    filesUnreadable: '{n} file(s) not recognised, not imported: {names}',
     urlFound: '{n} configuration(s) found',
     urlNone: 'No configuration recognised at this address.',
     tabState: 'Sources & status',
@@ -119,7 +138,14 @@ const L = {
     preview: 'Preview',
     import: 'Import',
     imported: '{n} VPN(s) added.',
-    manualHelp: 'Paste an OpenVPN file (.ovpn), a WireGuard configuration (.conf) or a list of vless:// vmess:// trojan:// ss:// hy2:// links (one per line).',
+    dupIgnored: '{n} duplicate(s) ignored.',
+    refused: '{n} refused (unreadable).',
+    testing: 'Testing…',
+    lastImport: 'Last import: {done}/{total} tested',
+    lastOk: '{n} work',
+    lastDup: '{n} on an exit IP already in use',
+    lastFail: '{n} do not answer',
+    manualHelp: 'Paste a list of vless:// vmess:// trojan:// ss:// hy2:// links (one per line) or a single OpenVPN / WireGuard configuration. For several configurations, pick the files (.ovpn, .conf, .txt): each one is imported. Tested as soon as they are imported; exact copies are ignored.',
     country: 'Country (2-letter code, optional — detected otherwise)',
     sources: 'Automatic sources',
     noSources: 'No automatic source.',
@@ -150,7 +176,8 @@ export function VpnDialog({ onDone }: { onDone: () => void }) {
     queryKey: ['vpn-status'],
     queryFn: async () => (await api.get('/vpn/status')).data as Status,
     enabled: open,
-    refetchInterval: open ? 10_000 : false,
+    // Pendant l'essai d'un import : rafraîchi souvent pour suivre la progression.
+    refetchInterval: (q) => (!open ? false : q.state.data?.lastImport?.pending ? 3_000 : 10_000),
     staleTime: 5_000,
     placeholderData: (prev) => prev,
   });
@@ -195,6 +222,8 @@ export function VpnDialog({ onDone }: { onDone: () => void }) {
           ))}
         </div>
 
+        {status?.lastImport && <ImportProgress T={T} p={status.lastImport} />}
+
         {tab === 'gate' && <GateTab T={T} pools={pools ?? []} onDone={() => { onDone(); void refetchStatus(); qc.invalidateQueries({ queryKey: ['vpn-status'] }); }} />}
         {tab === 'url' && <UrlTab T={T} pools={pools ?? []} onDone={() => { onDone(); void refetchStatus(); }} />}
         {tab === 'manual' && <ManualTab T={T} pools={pools ?? []} onDone={() => { onDone(); void refetchStatus(); }} />}
@@ -206,6 +235,30 @@ export function VpnDialog({ onDone }: { onDone: () => void }) {
 }
 
 type Dict = (typeof L)['fr'] | (typeof L)['en'];
+const importedText = (T: Dict, r: Imported) =>
+  [
+    T.imported.replace('{n}', String(r.imported)),
+    r.duplicates ? T.dupIgnored.replace('{n}', String(r.duplicates)) : '',
+    r.rejected ? T.refused.replace('{n}', String(r.rejected)) : '',
+    r.imported ? T.testing : '',
+  ].filter(Boolean).join(' ');
+function ImportProgress({ T, p }: { T: Dict; p: NonNullable<Status['lastImport']> }) {
+  const done = p.total - p.pending;
+  return (
+    <div className="space-y-1.5 rounded-md border bg-muted/30 p-2 text-xs">
+      <p className="flex items-center gap-2 font-medium">
+        {p.pending > 0 ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />}
+        {T.lastImport.replace('{done}', String(done)).replace('{total}', String(p.total))}
+      </p>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div className="h-full bg-primary transition-all" style={{ width: `${p.total ? (done / p.total) * 100 : 0}%` }} />
+      </div>
+      <p className="text-muted-foreground">
+        {[T.lastOk.replace('{n}', String(p.ok)), T.lastDup.replace('{n}', String(p.duplicates)), T.lastFail.replace('{n}', String(p.failed))].join(' · ')}
+      </p>
+    </div>
+  );
+}
 const ExpiresField = ({ T, value, onChange }: { T: Dict; value: number; onChange: (v: number) => void }) => (
   <div className="space-y-1.5">
     <Label>{T.expires}</Label>
@@ -269,7 +322,7 @@ function GateTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: str
     setBusy(true);
     try {
       const { data: r } = await api.post('/vpn/vpngate/import', body);
-      toast.success(T.imported.replace('{n}', String(r.imported)));
+      toast.success(importedText(T, r));
       onDone();
     } catch (e) {
       toast.error(apiError(e));
@@ -362,7 +415,7 @@ function UrlTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: stri
     setBusy(true);
     try {
       const { data: r } = await api.post('/vpn/url/import', { url, pool: pool || undefined, max, keepUpdated: keep, expiresDays });
-      toast.success(T.imported.replace('{n}', String(r.imported)));
+      toast.success(importedText(T, r));
       onDone();
     } catch (e) {
       toast.error(apiError(e));
@@ -401,26 +454,30 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
   const [country, setCountry] = useState('');
   const [expiresDays, setExpiresDays] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [filesInfo, setFilesInfo] = useState('');
-  // Lecture locale des fichiers choisis (aucun envoi avant « Importer ») : leur contenu s'ajoute au texte.
-  const onFiles = async (list: FileList | null) => {
-    if (!list || list.length === 0) return;
-    const files = Array.from(list);
-    if (files.reduce((n, f) => n + f.size, 0) > 20_000_000) {
+  const [picked, setPicked] = useState<{ name: string; text: string }[]>([]);
+  const [skipped, setSkipped] = useState('');
+  // Lecture locale des fichiers choisis (aucun envoi avant « Importer »). Chaque fichier reste séparé : collés bout à bout,
+  // le serveur ne lisait qu'une seule configuration OpenVPN / WireGuard.
+  const onFiles = async (files: File[]) => {
+    if (!files.length) return;
+    const size = picked.reduce((n, f) => n + f.text.length, text.length) + files.reduce((n, f) => n + f.size, 0);
+    if (size > 20_000_000 || picked.length + files.length > 5000) {
       toast.error(T.filesTooBig);
       return;
     }
-    const texts = await Promise.all(files.map((f) => f.text()));
-    setText((prev) => [prev.trim(), ...texts].filter(Boolean).join('\n'));
-    setFilesInfo(T.filesLoaded.replace('{n}', String(files.length)));
+    const read = await Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() })));
+    setPicked((prev) => [...prev, ...read]);
+    setSkipped('');
   };
   const submit = async () => {
     setBusy(true);
     try {
-      const { data: r } = await api.post('/vpn/import', { text, pool: pool || undefined, country: country || undefined, expiresDays });
-      toast.success(T.imported.replace('{n}', String(r.imported)));
+      const { data: r } = await api.post('/vpn/import', { text, files: picked.map((f) => f.text), pool: pool || undefined, country: country || undefined, expiresDays });
+      toast.success(importedText(T, r));
+      const bad = ((r.unreadable ?? []) as number[]).map((i) => picked[i]?.name).filter(Boolean);
+      setSkipped(bad.length ? T.filesUnreadable.replace('{n}', String(bad.length)).replace('{names}', bad.slice(0, 20).join(', ') + (bad.length > 20 ? '…' : '')) : '');
       setText('');
-      setFilesInfo('');
+      setPicked([]);
       onDone();
     } catch (e) {
       toast.error(apiError(e));
@@ -434,10 +491,29 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
       <div className="flex flex-wrap items-center gap-2">
         <label className="inline-flex cursor-pointer items-center rounded-md border border-input px-3 py-1.5 text-xs font-medium hover:bg-accent">
           {T.files}
-          <input type="file" multiple accept=".txt,.ovpn,.conf,.list,.json,text/plain" className="hidden" onChange={(e) => { void onFiles(e.target.files); e.target.value = ''; }} />
+          {/* La liste est copiée AVANT de vider le champ : `files` est vidée avec lui. */}
+          <input type="file" multiple accept=".txt,.ovpn,.conf,.list,.json,text/plain" className="hidden" onChange={(e) => { void onFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
         </label>
-        {filesInfo && <span className="text-xs text-muted-foreground">{filesInfo}</span>}
+        {picked.length > 0 && (
+          <>
+            <span className="text-xs text-muted-foreground">{T.filesLoaded.replace('{n}', String(picked.length))}</span>
+            <button type="button" className="text-xs underline hover:text-destructive" onClick={() => setPicked([])}>{T.filesClear}</button>
+          </>
+        )}
       </div>
+      {picked.length > 0 && (
+        <ul className="flex max-h-24 flex-wrap gap-1.5 overflow-y-auto">
+          {picked.map((f, i) => (
+            <li key={`${i}-${f.name}`} className="flex items-center gap-1 rounded-md border bg-muted/30 px-2 py-0.5 text-xs">
+              <span className="max-w-48 truncate font-mono">{f.name}</span>
+              <button type="button" aria-label={T.fileRemove.replace('{name}', f.name)} className="text-muted-foreground hover:text-destructive" onClick={() => setPicked((prev) => prev.filter((_, j) => j !== i))}>
+                <X className="h-3 w-3" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {skipped && <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-2 text-xs">{skipped}</p>}
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={8} spellCheck={false} className="w-full rounded-md border border-input bg-background p-2 font-mono text-xs" placeholder="vless://…&#10;vmess://…&#10;[Interface]&#10;PrivateKey = …" />
       <div className="grid gap-3 sm:grid-cols-2">
         <PoolSelect T={T} pools={pools} value={pool} onChange={setPool} />
@@ -448,7 +524,7 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
       </div>
       <ExpiresField T={T} value={expiresDays} onChange={setExpiresDays} />
       <div className="flex justify-end">
-        <Button type="button" disabled={busy || !text.trim()} onClick={submit}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : T.import}</Button>
+        <Button type="button" disabled={busy || (!text.trim() && !picked.length)} onClick={submit}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : T.import}</Button>
       </div>
     </div>
   );
