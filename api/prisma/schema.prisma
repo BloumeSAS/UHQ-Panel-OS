@@ -399,7 +399,8 @@ model BackendProxy {
   targetBlocks   TargetBlock[]
 
   @@index([pool])
-  @@index([isWorking])
+  // Aussi utilisé pour piocher les VPN à démarrer (vivants / jamais essayés, les moins récents d'abord) sans lire toute la table.
+  @@index([isWorking, failCount, lastChecked])
   @@index([isBlacklisted])
   @@index([provider])
   @@index([archived])
