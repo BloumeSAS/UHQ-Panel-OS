@@ -525,10 +525,8 @@ export class CheckerService implements OnModuleInit {
     const dead = batch.filter((b) => !b.alive).map((b) => b.id);
     const aliveNoCountry = batch.filter((b) => b.alive && !b.country).map((b) => b.id);
     const byCountry = new Map<string, string[]>();
+    void this.notificationService.notifyProxiesDead(batch.filter((b) => !b.alive).map((b) => b.url), 'Liveness health check failed');
     for (const b of batch) {
-      if (!b.alive) {
-        void this.notificationService.notifyProxyDead(b.url, 'Liveness health check failed');
-      }
       if (b.alive && b.country) {
         const arr = byCountry.get(b.country) ?? [];
         arr.push(b.id);
