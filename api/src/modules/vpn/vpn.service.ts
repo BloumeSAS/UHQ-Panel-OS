@@ -9,7 +9,7 @@ import * as path from 'path';
 import { PrismaService } from '../../database/prisma.service';
 import { SettingsService } from '../../config/settings.service';
 import { shardFaultyIndexes } from './shard-log';
-import { ParsedVpn, VpnKind, parseSubscription, validEndpoint, parseVpnText, protocolLabel, singBoxConfig, singBoxShardConfig } from './configs';
+import { ParsedVpn, VpnKind, parseSubscription, validEndpoint, parseVpnInputs, protocolLabel, singBoxConfig, singBoxShardConfig } from './configs';
 import { isPrivateIp } from '../../common/utils/ip-range';
 import * as dns from 'dns/promises';
 import { startSocksServer } from './socks-server';
@@ -94,6 +94,23 @@ export interface VpnSource {
   max?: number;
   /** Durée de vie en jours (0 / absent = jamais) : un VPN est retiré N jours après la dernière fois où la source l'a publié. */
   expiresDays?: number;
+}
+
+/** Ce qu'un import a donné : ajoutés, déjà présents (copies exactes), illisibles. */
+export interface ImportResult {
+  imported: number;
+  duplicates: number;
+  rejected: number;
+}
+
+interface ImportOptions {
+  pool?: string | null;
+  provider: string;
+  sourceId?: string;
+  expiresDays?: number;
+  fillOnly?: boolean;
+  /** Import demandé depuis le panel : essayé tout de suite, devant le reste du stock, avec suivi. */
+  urgent?: boolean;
 }
 
 /** Limite d'un import : 0 = tout (plafond de sécurité 50 000), sinon 1..50 000. */
@@ -323,6 +340,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private expireAt = 0;
   private stockReady = false;
   private busy = false;
+  /** Supervision demandée pendant qu'une autre tournait. */
+  private again = false;
+  /** Imports faits depuis le panel et pas encore essayés (dans l'ordre d'import) : servis avant tout le reste. */
+  private readonly urgent = new Set<string>();
+  /** Suivi de ces imports, affiché dans la fenêtre VPN. */
+  private batch = { total: 0, ok: 0, duplicates: 0, failed: 0, endedAt: 0 };
   private caps: { at: number; value: Record<string, any> } | null = null;
   private readonly dir = path.join(process.env.DATA_DIR || os.tmpdir(), 'vpn');
 
@@ -383,7 +406,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       // Morts : seulement si au moins un tunnel répond (réseau du serveur en panne = tout échoue, rien ne doit disparaître).
       const live = [...this.tunnels.values()].filter((t) => t.state === 'up' || t.state === 'starting');
       if (live.some((t) => t.state === 'up')) removed += await purgeDeadVpn(this.prisma, live.map((t) => t.id));
-      removed += await capVpn(this.prisma, this.storedCap());
+      removed += await capVpn(this.prisma, this.storedCap(), [...this.urgent]);
       removed += await normalizeVpnUrls(this.prisma);
       if (removed === 0) return;
       if (removed >= COMPACT_TABLE_AFTER) await compactProxyTable(this.prisma).catch((e) => this.logger.warn(`Compactage de la table : ${(e as Error).message}`));
@@ -471,7 +494,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const tunnels = [...shown.up, ...shown.starting, ...shown.other].slice(0, limit).map((t) => ({
       id: t.id, kind: t.kind, state: t.state, error: t.error, exitIp: t.exitIp, latencyMs: t.latencyMs, startedAt: t.startedAt, fails: t.fails,
     }));
-    return { counts: { up, starting, total, exitIps: exits.size, duplicates }, tunnels };
+    // Dernier import du panel : affiché pendant l'essai, puis 10 minutes.
+    const b = this.batch;
+    const lastImport = b.total > 0 && (this.urgent.size > 0 || Date.now() - b.endedAt < 10 * 60_000)
+      ? { total: b.total, pending: this.urgent.size, ok: b.ok, duplicates: b.duplicates, failed: b.failed }
+      : null;
+    return { counts: { up, starting, total, exitIps: exits.size, duplicates }, tunnels, lastImport };
   }
 
   states() {
@@ -483,24 +511,39 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   // ───────────────────────────── Import ─────────────────────────────
 
   /**
-   * Crée (ou ignore si déjà présent) les lignes de proxies correspondantes. Renvoie le nombre de nouveaux VPN.
+   * Crée (ou ignore si déjà présent) les lignes de proxies correspondantes.
    * Import à la main : les nouveaux passent devant (le surplus le plus ancien est retiré juste après). Synchronisation d'une source
    * (`fillOnly`) : seulement la place restante sous « VPN conservés au maximum », sinon chaque passage gonflait puis purgeait la table.
+   * `urgent` : essayés tout de suite (cf. `queueUrgent`).
    */
-  async importConfigs(
-    items: (ParsedVpn & { country?: string })[],
-    opts: { pool?: string | null; provider: string; sourceId?: string; expiresDays?: number; fillOnly?: boolean },
-  ): Promise<number> {
-    const created = await this.inStockQueue(() => this.insertConfigs(items, opts));
-    if (!opts.fillOnly && created > 0) void this.maintainStock();
-    return created;
+  async importConfigs(items: (ParsedVpn & { country?: string })[], opts: ImportOptions): Promise<ImportResult> {
+    const r = await this.inStockQueue(() => this.insertConfigs(items, opts));
+    // Avant l'entretien du stock : un import pas encore essayé n'est pas retiré par la limite.
+    if (opts.urgent) this.queueUrgent(r.ids);
+    if (!opts.fillOnly && r.ids.length > 0) void this.maintainStock();
+    return { imported: r.ids.length, duplicates: r.duplicates, rejected: r.rejected };
   }
 
-  private async insertConfigs(
-    items: (ParsedVpn & { country?: string })[],
-    opts: { pool?: string | null; provider: string; sourceId?: string; expiresDays?: number; fillOnly?: boolean },
-  ): Promise<number> {
-    let created = 0;
+  private queueUrgent(ids: string[]) {
+    if (ids.length === 0) return;
+    if (this.urgent.size === 0) this.batch = { total: 0, ok: 0, duplicates: 0, failed: 0, endedAt: 0 };
+    for (const id of ids) this.urgent.add(id);
+    this.batch.total += ids.length;
+    this.batch.endedAt = 0;
+    this.soon(100);
+  }
+
+  /** Premier résultat d'un import suivi. */
+  private settle(id: string, outcome: 'ok' | 'duplicates' | 'failed') {
+    if (!this.urgent.delete(id)) return;
+    this.batch[outcome] += 1;
+    if (this.urgent.size === 0) this.batch.endedAt = Date.now();
+  }
+
+  private async insertConfigs(items: (ParsedVpn & { country?: string })[], opts: ImportOptions): Promise<{ ids: string[]; duplicates: number; rejected: number }> {
+    const ids: string[] = [];
+    let duplicates = 0;
+    let rejected = 0;
     const cap = this.storedCap();
     let room = cap === 0 ? Number.MAX_SAFE_INTEGER : opts.fillOnly ? Math.max(0, cap - (await countVpn(this.prisma))) : cap;
     const days = Math.min(3650, Math.max(0, Number(opts.expiresDays) || 0));
@@ -510,7 +553,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const refresh = !!(expiresAt && opts.sourceId);
     for (let i = 0; i < items.length && (room > 0 || refresh); i += CH) {
       // Garde-fou : une seule ligne sans port valide ferait échouer tout le lot (Prisma « Argument `port` is missing »).
-      const chunk = items.slice(i, i + CH).filter((it) => validEndpoint(it.host, it.port));
+      const slice = items.slice(i, i + CH);
+      const chunk = slice.filter((it) => validEndpoint(it.host, it.port));
+      rejected += slice.length - chunk.length;
       const urls = chunk.map((it) => vpnUrlOf(it));
       const existing = await this.prisma.backendProxy.findMany({ where: { url: { in: urls } }, select: { id: true, url: true } });
       const known = new Map(existing.map((e) => [e.url, e.id]));
@@ -518,11 +563,23 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       if (expiresAt && opts.sourceId && known.size) {
         await this.prisma.backendProxy.updateMany({ where: { id: { in: [...known.values()] }, tags: `vpnsrc:${opts.sourceId}` }, data: { vpnExpiresAt: expiresAt } }).catch(() => undefined);
       }
-      const fresh = chunk
-        .map((it, k) => ({ it, url: urls[k] }))
+      const fresh: Prisma.BackendProxyCreateManyInput[] = [];
+      for (let k = 0; k < chunk.length; k++) {
+        const it = chunk[k];
+        const url = urls[k];
+        // Déjà en base, ou deux fois dans la même liste (seul le nom affiché change).
+        if (known.has(url)) {
+          duplicates += 1;
+          continue;
+        }
         // Configurations que sing-box refuserait (clé ou méthode illisible…) : jamais enregistrées.
-        .filter((x) => room > 0 && !known.has(x.url) && usable(x.it))
-        .map(({ it, url }) => ({
+        if (!usable(it)) {
+          rejected += 1;
+          continue;
+        }
+        if (fresh.length >= room) continue;
+        known.set(url, '');
+        fresh.push({
           id: crypto.randomUUID(),
           url,
           protocol: protocolLabel(it.kind, it.config),
@@ -536,16 +593,16 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           vpnConfig: it.config,
           vpnExpiresAt: expiresAt,
           tags: opts.sourceId ? `vpnsrc:${opts.sourceId}` : null,
-        }))
-        .slice(0, room);
+        });
+      }
       if (fresh.length) {
         const r = await this.prisma.backendProxy.createMany({ data: fresh, skipDuplicates: true });
-        created += r.count;
+        ids.push(...fresh.map((f) => f.id!));
         room -= r.count;
       }
       await new Promise((r) => setImmediate(r)); // laisse passer les requêtes du panel entre deux lots
     }
-    return created;
+    return { ids, duplicates, rejected };
   }
 
   /** Aperçu d'une source URL : combien de configurations par type (sans rien importer). */
@@ -559,15 +616,15 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     return { total: parsed.length, byKind, sample: parsed.slice(0, 5).map((p) => `${protocolLabel(p.kind, p.config)} ${p.host}:${p.port}`) };
   }
 
-  async syncOneUrl(url: string, max: number, pool: string | null, sourceId?: string, expiresDays?: number): Promise<number> {
+  async syncOneUrl(url: string, max: number, pool: string | null, sourceId?: string, expiresDays?: number): Promise<ImportResult> {
     const items = shuffled(parseSubscription(await fetchSourceText(url))).slice(0, max > 0 ? max : undefined);
-    return this.importConfigs(items, { pool, provider: 'VPN', sourceId, expiresDays });
+    return this.importConfigs(items, { pool, provider: 'VPN', sourceId, expiresDays, urgent: true });
   }
 
-  async importText(text: string, opts: { pool?: string | null; country?: string; expiresDays?: number }) {
-    const parsed = parseVpnText(text);
-    const n = await this.importConfigs(parsed.map((p) => ({ ...p, country: opts.country })), { pool: opts.pool, provider: 'VPN', expiresDays: opts.expiresDays });
-    return { parsed: parsed.length, imported: n };
+  async importText(text: string, opts: { pool?: string | null; country?: string; expiresDays?: number; files?: string[] }) {
+    const { parsed, unreadable } = parseVpnInputs(text, opts.files ?? []);
+    const r = await this.importConfigs(parsed.map((p) => ({ ...p, country: opts.country })), { pool: opts.pool, provider: 'VPN', expiresDays: opts.expiresDays, urgent: true });
+    return { parsed: parsed.length, unreadable, ...r };
   }
 
   // ───────────────────────────── Sources automatiques ─────────────────────────────
@@ -647,7 +704,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           // Marge sur la place restante : une partie du tirage existe déjà via une autre source.
           const fresh = shuffled(unknown).slice(0, Math.max(0, Math.min(target - alive.size, room * 2)));
           items = expiring ? [...stillListed, ...fresh] : fresh;
-          added += await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays, fillOnly: true });
+          added += (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays, fillOnly: true })).imported;
           continue;
         } else {
           provider = 'VPNGate';
@@ -655,7 +712,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           items = pickVpnGate(gate, src.countries, src.perCountry).map((s) => ({ kind: 'openvpn' as const, config: s.config, host: s.ip, port: s.port, country: s.countryCode }));
         }
         // VPNGate : liste courte et renouvelée souvent — toujours acceptée (le surplus le plus ancien est retiré juste après).
-        added += await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays });
+        added += (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays })).imported;
         const keep = new Set(items.map((i) => vpnUrlOf(i)));
         const mine = await this.prisma.backendProxy.findMany({ where: { tags: `vpnsrc:${src.id}` }, select: { id: true, url: true, isWorking: true } });
         removed += await this.deleteRows(mine.filter((row) => !keep.has(row.url) && !row.isWorking).map((row) => row.id));
@@ -685,7 +742,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async tick() {
-    if (this.busy || !this.stockReady) return;
+    if (!this.stockReady) return;
+    // Demandée pendant une supervision (import, processus prêt) : reprise juste après, sinon elle attendait 15 s.
+    if (this.busy) {
+      this.again = true;
+      return;
+    }
     this.busy = true;
     try {
       await this.reconcile();
@@ -693,7 +755,33 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       this.logger.warn(`Supervision VPN : ${(e as Error).message}`);
     } finally {
       this.busy = false;
+      if (this.again) {
+        this.again = false;
+        this.soon(200);
+      }
     }
+  }
+
+  /** Imports en attente d'un essai, dans l'ordre d'import (hors essais en cours et délais d'attente), au plus un gros processus. */
+  private async urgentRows(kinds: string[]): Promise<Row[]> {
+    if (this.urgent.size === 0 || kinds.length === 0) return [];
+    const now = Date.now();
+    const ids: string[] = [];
+    for (const id of this.urgent) {
+      const t = this.tunnels.get(id);
+      if (t && (t.state === 'up' || t.state === 'starting' || now < t.nextTryAt)) continue;
+      ids.push(id);
+      if (ids.length >= MAX_SHARD_SIZE) break;
+    }
+    if (ids.length === 0) return [];
+    const rows = await this.prisma.$queryRaw<Row[]>`
+      SELECT id, ip, "vpnKind", country FROM "BackendProxy"
+      WHERE id = ANY(${ids}::text[]) AND "vpnKind" IN (${Prisma.join(kinds)}) AND NOT archived AND NOT "isBlacklisted"`;
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    // Disparu (supprimé, expiré) ou impossible à essayer ici (OpenVPN indisponible) : retiré du suivi.
+    for (const id of ids) if (!byId.has(id) && this.urgent.delete(id)) this.batch.total -= 1;
+    if (this.urgent.size === 0) this.batch.endedAt = Date.now();
+    return ids.map((id) => byId.get(id)).filter((r): r is Row => !!r);
   }
 
   private lastRotateAt = Date.now();
@@ -767,22 +855,37 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const free = shardMode
       ? this.shardStarts >= MAX_SHARD_STARTS || (probeBudget < size && starting > 0) ? 0 : Math.min(probeBudget, size * (MAX_SHARD_STARTS - this.shardStarts))
       : Math.min(probeBudget, perTick);
-    if (free <= 0 || max <= 0) return;
+    if (max <= 0) return;
 
-    // Plus de candidats que nécessaire : de quoi varier les serveurs.
-    const rows = await this.candidates(Math.min(free * 3, free + 2000), kinds, this.forgetRetryable(), full ? [1, 2] : undefined);
-    // Diversité : à priorité égale, d'abord les serveurs qu'on n'utilise pas encore (une liste publique répète la même adresse des centaines de fois).
+    // Imports du panel : un lot tout de suite, sans attendre la place « normale » (même au plafond de tunnels actifs : un essai réussi
+    // au-delà est noté vivant puis libéré). Un processus partagé de plus que d'habitude leur est réservé.
+    const first: Row[] = [];
+    if (this.shardStarts <= MAX_SHARD_STARTS && starting < 2 * MAX_STARTING) {
+      let own = 0; // tunnels à processus propre (OpenVPN, repli) : bornés par passage
+      for (const r of await this.urgentRows(kinds)) {
+        if (first.length >= (shardMode ? size : perTick)) break;
+        if (r.vpnKind === 'openvpn' && ++own > perTick) continue;
+        first.push(r);
+      }
+    }
+    const rest = Math.max(0, free - first.length);
+    if (rest === 0 && first.length === 0) return;
+
     const used = new Map<string, number>();
     for (const t of active()) if (t.ip) used.set(t.ip, (used.get(t.ip) ?? 0) + 1);
-    const picks = rows
+    // Plus de candidats que nécessaire : de quoi varier les serveurs.
+    const rows = rest === 0 ? [] : await this.candidates(Math.min(rest * 3, rest + 2000), kinds, [...this.forgetRetryable(), ...first.map((r) => r.id)], full ? [1, 2] : undefined);
+    // Diversité : à priorité égale, d'abord les serveurs qu'on n'utilise pas encore (une liste publique répète la même adresse des centaines de fois).
+    const others = rows
       .map((r, order) => {
         const rank = used.get(r.ip) ?? 0;
         used.set(r.ip, rank + 1);
         return { r, rank, order };
       })
       .sort((x, y) => x.r.tier - y.r.tier || x.rank - y.rank || x.order - y.order)
-      .slice(0, free)
+      .slice(0, rest)
       .map((x) => x.r);
+    const picks: Row[] = [...first, ...others];
     if (picks.length === 0) return;
 
     const cfgs = await this.prisma.backendProxy.findMany({ where: { id: { in: picks.map((p) => p.id) } }, select: { id: true, vpnConfig: true } });
@@ -852,7 +955,10 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     return skip;
   }
 
-  /** Les meilleurs candidats, lus en base par ordre de priorité (jamais tout le stock : le charger toutes les 15 s bloquait le panel). */
+  /**
+   * Les meilleurs candidats, lus en base par ordre de priorité (jamais tout le stock : le charger toutes les 15 s bloquait le panel).
+   * Jamais essayés : les plus récents d'abord (un lien tout juste publié a plus de chances de répondre). Les autres : le moins récemment utilisé.
+   */
   private async candidates(limit: number, kinds: string[], exclude: string[], tiers: number[] = [0, 1, 2, 3]): Promise<(Row & { tier: number })[]> {
     const out: (Row & { tier: number })[] = [];
     if (kinds.length === 0) return out;
@@ -862,7 +968,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         SELECT id, ip, "vpnKind", country FROM "BackendProxy" AS b
         WHERE ${TIERS[tier]} AND "vpnKind" IN (${Prisma.join(kinds)}) AND NOT archived AND NOT "isBlacklisted"
           AND NOT EXISTS (SELECT 1 FROM unnest(${exclude}::text[]) AS x(id) WHERE x.id = b.id)
-        ORDER BY "lastChecked" ASC
+        ORDER BY "lastChecked" ${tier === 1 ? Prisma.sql`DESC` : Prisma.sql`ASC`}
         LIMIT ${limit - out.length}`;
       for (const r of rows) out.push({ ...r, tier });
     }
@@ -878,6 +984,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
 
   /** Résultat d'un essai : écrit en base par lots (des milliers de tunnels = des milliers d'écritures isolées par minute). */
   private mark(id: string, working: boolean, ms?: number, country?: string | null) {
+    this.settle(id, working ? 'ok' : 'failed');
     this.marks.set(id, { ok: working, ms: ms ?? null, country: working ? country || null : null });
     if (this.markTimer) return;
     this.markTimer = setTimeout(() => void this.flushMarks(), 1000);
@@ -927,9 +1034,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Sonde de démarrage, avec un plafond global d'essais simultanés. */
-  private async startProbe(port: number) {
-    if (this.probes >= PROBE_CONCURRENCY) await new Promise<void>((r) => this.probeQueue.push(r));
+  /** Sonde de démarrage, avec un plafond global d'essais simultanés (`first` : un import du panel passe devant la file). */
+  private async startProbe(port: number, first = false) {
+    if (this.probes >= PROBE_CONCURRENCY) await new Promise<void>((r) => (first ? this.probeQueue.unshift(r) : this.probeQueue.push(r)));
     else this.probes += 1;
     try {
       return await probeThroughSocks(port, PROBE_START_MS);
@@ -953,6 +1060,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     t.fails = 0;
     t.error = `doublon : IP de sortie ${ip} déjà servie`;
     t.nextTryAt = Date.now() + DUP_RETRY_MS;
+    this.settle(t.id, 'duplicates');
     await this.stop(t.id, true);
     this.mark(t.id, true, ms, country);
   }
@@ -1339,7 +1447,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   /** Sonde un membre d'un processus partagé et l'active (ou le marque en échec). */
   private async finishMember(t: Tunnel, rowCountry: string | null, max: number) {
     try {
-      const r = await this.startProbe(t.port!);
+      const r = await this.startProbe(t.port!, this.urgent.has(t.id));
       if (this.isDuplicate(t, r.ip)) return await this.retireDuplicate(t, r.ip, r.ms, r.country);
       t.dupIp = undefined;
       t.exitIp = r.ip;
