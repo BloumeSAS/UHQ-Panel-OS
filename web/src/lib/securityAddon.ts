@@ -1,5 +1,5 @@
 /**
- * Addon Sécurité (empreinte d'appareil BloumeID / ThumbmarkJS / FingerprintJS) : quand il est actif et protège une action,
+ * Addon Sécurité (empreinte d'appareil avec l'instance BloumeID de l'admin) : quand il est actif et protège une action,
  * on charge son SDK (/addon-proxy/security/sdk.js, même origine) et on joint un jeton à usage unique à la requête.
  * Échec du SDK : pas de jeton — c'est l'addon qui décide (politique « jeton obligatoire »).
  */
