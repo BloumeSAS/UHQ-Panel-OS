@@ -2,6 +2,16 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.32.x
+
+### v2.32.0 — VPN : panel rapide avec un très gros stock (50 000 conservés au maximum)
+- **⚠ Des VPN sont supprimés définitivement à la mise à jour** : 50 000 conservés au maximum, copies exactes et surplus supprimés, puis retrait des liens VPN morts après 3 échecs. Faites une sauvegarde avant ; pour garder plus, définissez `VPN_MAX_STORED` (`0` = sans limite) avant de mettre à jour.
+- Nouveau réglage : Paramètres → Scraper & checker → VPN → « VPN conservés au maximum ».
+- Panel beaucoup plus rapide avec un gros stock VPN (liste du pool, mémoire, gels supprimés pendant nos mesures).
+- Moins de journaux et de notifications pour les proxies morts.
+- Liens VPN refusés par sing-box corrigés ou écartés.
+- [UHQ Panel OS v2.32.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.32.0)
+
 ## v2.31.x
 
 ### v2.31.0 — Purge des KO, états par catégorie, sécurité BloumeID
