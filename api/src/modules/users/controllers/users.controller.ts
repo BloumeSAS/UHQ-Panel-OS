@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiParam, ApiTags } from '@nestjs/swagger';
@@ -19,6 +20,7 @@ import { Roles } from '../../../common/decorators/roles.decorator';
 import { CurrentUser } from '../../../common/decorators/current-user.decorator';
 import type { JwtUser } from '../../../common/guards/jwt-auth.guard';
 import { formatSubUser } from '../../../common/utils/proxy-format';
+import { revokeLogins } from '../../../common/utils/sessions';
 import { AssignProxyDto, CreatePanelUserDto, UpdatePanelUserDto } from '../../../common/dto/panel.dto';
 import { BulkUsersDto } from '../../../common/dto/security.dto';
 import { t } from '../../../common/utils/i18n';
@@ -127,7 +129,7 @@ export class PanelUserController {
 
   @ApiParam({ name: 'id', description: 'ID de l\'utilisateur panel' })
   @Patch(':id')
-  async update(@Param('id') id: string, @Body() dto: UpdatePanelUserDto, @CurrentUser() me: JwtUser) {
+  async update(@Param('id') id: string, @Body() dto: UpdatePanelUserDto, @CurrentUser() me: JwtUser, @Req() req: any) {
     const data: any = {};
     if (dto.email !== undefined) {
       const normalized = dto.email.toLowerCase();
@@ -142,7 +144,12 @@ export class PanelUserController {
       data.expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     }
     try {
-      const u = await this.prisma.panelUser.update({ where: { id }, data });
+      const currentToken = (req.headers?.authorization || '').replace('Bearer ', '');
+      const [u] = await this.prisma.$transaction([
+        this.prisma.panelUser.update({ where: { id }, data }),
+        // Nouveau mot de passe posé par un admin : les connexions en cours de ce compte tombent (pas celle de l'admin).
+        ...(dto.password !== undefined ? revokeLogins(this.prisma, id, currentToken) : []),
+      ]);
       const action = dto.role !== undefined ? 'user.role.update' : 'user.update';
       void this.auditService
         .log({ userId: me.id, userEmail: me.email, action, target: u.id, details: { changed: Object.keys(data) } })
