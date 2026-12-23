@@ -179,6 +179,21 @@ export function parseVpnText(text: string): ParsedVpn[] {
   return out;
 }
 
+/**
+ * Import manuel : le texte collé, puis chaque fichier choisi lu SÉPARÉMENT. `parseVpnText` ne rend qu'UN .ovpn / .conf par texte :
+ * concaténer les fichiers n'en importait qu'un et perdait les liens des autres. `unreadable` = rangs des fichiers sans configuration.
+ */
+export function parseVpnInputs(text: string, files: string[]): { parsed: ParsedVpn[]; unreadable: number[] } {
+  const parsed = parseVpnText(text);
+  const unreadable: number[] = [];
+  files.forEach((file, i) => {
+    const found = parseVpnText(file);
+    if (!found.length) unreadable.push(i);
+    for (const p of found) parsed.push(p); // pas de push(...found) : une grosse liste dépasserait la pile
+  });
+  return { parsed, unreadable };
+}
+
 export function ovpnEndpoint(config: string): { host: string; port: number } {
   return ovpnRemote(config);
 }
