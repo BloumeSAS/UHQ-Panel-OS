@@ -81,7 +81,8 @@ export function sanitizeOvpn(text: string): string {
 // En début de ligne (drapeau m), jamais `\s*` : il avale les lignes suivantes, et un texte piégé (lignes vides) coûtait un temps
 // quadratique qui figeait le panel ET le moteur proxy. Seuls les blancs d'une même ligne : `[ \t\u00a0\ufeff]`.
 function ovpnRemote(text: string): { host: string; port: number } {
-  const m = /^[ \t\u00a0\ufeff]*remote[ \t\u00a0]+(\S+)(?:[ \t\u00a0]+(\d+))?/im.exec(text);
+  // Hôte = tout sauf les séparateurs ci-contre (classes disjointes : l'analyseur CodeQL lit `\S` comme pouvant contenir \u00a0).
+  const m = /^[ \t\u00a0\ufeff]*remote[ \t\u00a0]+([^ \t\u00a0\r\n]+)(?:[ \t\u00a0]+(\d+))?/im.exec(text);
   const port = /^[ \t\u00a0\ufeff]*port[ \t\u00a0]+(\d+)/im.exec(text);
   return { host: m?.[1] ?? '', port: Number(m?.[2] ?? port?.[1] ?? 1194) };
 }
