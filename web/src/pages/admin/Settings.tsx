@@ -770,6 +770,9 @@ export default function Settings() {
               <F label={t('settings.vpnMaxTunnels')} hint={t('settings.vpnMaxTunnelsHint')}>
                 <Input type="number" min={1} max={50000} value={form.vpnMaxTunnels ?? ''} onChange={(e) => set('vpnMaxTunnels', e.target.value)} placeholder="100" />
               </F>
+              <F label={t('settings.vpnMaxStored')} hint={t('settings.vpnMaxStoredHint')}>
+                <Input type="number" min={0} max={1000000} value={form.vpnMaxStored ?? ''} onChange={(e) => set('vpnMaxStored', e.target.value)} placeholder="50000" />
+              </F>
               <F label={t('settings.vpnRotateMinutes')} hint={t('settings.vpnRotateMinutesHint')}>
                 <Input type="number" min={0} max={1440} value={form.vpnRotateMinutes ?? ''} onChange={(e) => set('vpnRotateMinutes', e.target.value)} placeholder="10" />
               </F>
