@@ -67,6 +67,11 @@ export const SETTING_DEFS = {
   // probe pays échouée) en tête de chaque cycle — utile après un import en
   // masse pour résorber rapidement le "Unknown" affiché dans Pool/Analytics.
   checkerPrioritizeUnknownCountry: { def: 'false', env: undefined, secret: false },
+  // Purge automatique du pool à la fin de chaque cycle du checker : `off` (défaut, rien n'est supprimé),
+  // `archived` (morts définitifs : failCount >= deadProxyMaxRetries) ou `ko` (tout proxy confirmé KO).
+  deadProxyPurge: { def: 'off', env: undefined, secret: false },
+  // La purge ne touche les proxies importés à la main (provider Manual, souvent payants) que si activé.
+  deadProxyPurgeManual: { def: 'false', env: undefined, secret: false },
   // Rétention de la table AuditLog (mois) — contrairement au ring buffer de
   // logs (2000 entrées) et aux fichiers (30 jours), cette table grossissait
   // indéfiniment. Nettoyage quotidien via AuditService.
