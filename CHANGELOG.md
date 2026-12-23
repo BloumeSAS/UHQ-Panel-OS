@@ -4,6 +4,10 @@ All notable changes to UHQ Panel OS are listed here (release notes are written i
 
 ## v2.33.x
 
+### v2.33.1 — Sécurité : un texte VPN piégé ne peut plus figer le panel
+- **Sécurité** : une configuration VPN mal formée ou piégée (import ou liste publique) pouvait figer le panel et le moteur proxy ; sa lecture prend maintenant quelques millisecondes. Mise à jour recommandée.
+- [UHQ Panel OS v2.33.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.33.1)
+
 ### v2.33.0 — VPN : imports testés tout de suite, plusieurs fichiers d'un coup
 - **VPN importés testés tout de suite** : un import depuis le panel passe avant le stock en attente, et la fenêtre suit sa progression (testés, fonctionnent, IP déjà prise, ne répondent pas).
 - **Doublons affichés à l'import** : nombre de copies ignorées et de configurations refusées.
