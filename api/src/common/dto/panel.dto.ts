@@ -114,6 +114,7 @@ export class RegisterDto {
 
 export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() vpnMaxTunnels?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() vpnMaxStored?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnRotateMinutes?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnRotatePercent?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnShardSize?: string;
