@@ -1,4 +1,4 @@
-import { IsString, IsOptional, MinLength, IsBoolean } from 'class-validator';
+import { IsString, IsOptional, MinLength, IsBoolean, IsArray, ArrayMaxSize } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class TotpVerifyDto {
@@ -43,6 +43,9 @@ export class CreateApiKeyDto {
 
   @ApiPropertyOptional({ example: ['read:proxies', 'read:stats'], type: [String] })
   @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
   scopes?: string[];
 
   @ApiPropertyOptional({ example: '2025-12-31T00:00:00Z' })
@@ -64,6 +67,9 @@ export class UpdateApiKeyDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
   scopes?: string[];
 
   @ApiPropertyOptional()
