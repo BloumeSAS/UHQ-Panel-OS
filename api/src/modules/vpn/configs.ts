@@ -1,4 +1,5 @@
 import { replaceTags } from '../../common/utils/safe-text';
+import { realityParams, safePath, ssCipher, utlsFingerprint, vlessFlow } from './link-params';
 /**
  * Détection et conversion des configurations VPN :
  *  - OpenVPN (.ovpn)          → tunnel noyau géré par OpenVPN ;
@@ -193,21 +194,22 @@ function tlsFrom(params: URLSearchParams, defaults: { enabled: boolean; server?:
   if (params.get('allowInsecure') === '1' || params.get('insecure') === '1') tls.insecure = true;
   const alpn = params.get('alpn');
   if (alpn) tls.alpn = alpn.split(',');
-  const fp = params.get('fp');
-  if (fp || security === 'reality') tls.utls = { enabled: true, fingerprint: fp || 'chrome' };
-  if (security === 'reality') tls.reality = { enabled: true, public_key: params.get('pbk') ?? '', short_id: params.get('sid') ?? '' };
+  const fingerprint = utlsFingerprint(params.get('fp'), security === 'reality');
+  if (fingerprint) tls.utls = { enabled: true, fingerprint };
+  if (security === 'reality') tls.reality = { enabled: true, ...realityParams(params.get('pbk'), params.get('sid')) };
   return tls;
 }
 
 function transportFrom(params: URLSearchParams): Record<string, unknown> | undefined {
   const type = params.get('type') ?? 'tcp';
+  const path = safePath(params.get('path'));
   if (type === 'ws') {
     const host = params.get('host');
-    return { type: 'ws', path: params.get('path') || '/', ...(host ? { headers: { Host: host } } : {}) };
+    return { type: 'ws', path, ...(host ? { headers: { Host: host } } : {}) };
   }
   if (type === 'grpc') return { type: 'grpc', service_name: params.get('serviceName') ?? params.get('path') ?? '' };
-  if (type === 'httpupgrade') return { type: 'httpupgrade', path: params.get('path') || '/', host: params.get('host') || undefined };
-  if (type === 'http' || type === 'h2') return { type: 'http', path: params.get('path') || '/', host: params.get('host') ? [params.get('host')] : undefined };
+  if (type === 'httpupgrade') return { type: 'httpupgrade', path, host: params.get('host') || undefined };
+  if (type === 'http' || type === 'h2') return { type: 'http', path, host: params.get('host') ? [params.get('host')] : undefined };
   return undefined;
 }
 
@@ -231,7 +233,7 @@ function linkOutbound(link: string): Record<string, unknown> {
   }
   if (scheme === 'ss') {
     const u = ssUrl(link)!;
-    return { type: 'shadowsocks', tag: 'proxy', server: u.host, server_port: u.port, method: u.method, password: u.password };
+    return { type: 'shadowsocks', tag: 'proxy', server: u.host, server_port: u.port, method: ssCipher(u.method, u.password), password: u.password };
   }
   const u = new URL(link);
   const params = u.searchParams;
@@ -239,7 +241,8 @@ function linkOutbound(link: string): Record<string, unknown> {
   if (scheme === 'vless') {
     const tls = tlsFrom(params, { enabled: false, server: u.hostname });
     const tr = transportFrom(params);
-    return { type: 'vless', ...base, uuid: decodeURIComponent(u.username), ...(params.get('flow') ? { flow: params.get('flow') } : {}), ...(tls ? { tls } : {}), ...(tr ? { transport: tr } : {}) };
+    const flow = vlessFlow(params.get('flow'));
+    return { type: 'vless', ...base, uuid: decodeURIComponent(u.username), ...(flow ? { flow } : {}), ...(tls ? { tls } : {}), ...(tr ? { transport: tr } : {}) };
   }
   if (scheme === 'trojan') {
     const tls = tlsFrom(params, { enabled: true, server: u.hostname });
