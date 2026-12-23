@@ -78,15 +78,17 @@ export function sanitizeOvpn(text: string): string {
   return out.join('\n').trim() + '\n';
 }
 
+// En début de ligne (drapeau m), jamais `\s*` : il avale les lignes suivantes, et un texte piégé (lignes vides) coûtait un temps
+// quadratique qui figeait le panel ET le moteur proxy. Seuls les blancs d'une même ligne : `[ \t\u00a0\ufeff]`.
 function ovpnRemote(text: string): { host: string; port: number } {
-  const m = /^\s*remote\s+(\S+)(?:\s+(\d+))?/im.exec(text);
-  const port = /^\s*port\s+(\d+)/im.exec(text);
+  const m = /^[ \t\u00a0\ufeff]*remote[ \t\u00a0]+(\S+)(?:[ \t\u00a0]+(\d+))?/im.exec(text);
+  const port = /^[ \t\u00a0\ufeff]*port[ \t\u00a0]+(\d+)/im.exec(text);
   return { host: m?.[1] ?? '', port: Number(m?.[2] ?? port?.[1] ?? 1194) };
 }
 
 function parseWireGuard(text: string): ParsedVpn | null {
   if (!/\[Interface\]/i.test(text) || !/\[Peer\]/i.test(text)) return null;
-  const ep = /^\s*Endpoint\s*=\s*(.+?)\s*$/im.exec(text)?.[1] ?? '';
+  const ep = (/^[ \t\u00a0\ufeff]*Endpoint[ \t\u00a0]*=(.*)$/im.exec(text)?.[1] ?? '').trim();
   const i = ep.lastIndexOf(':');
   return { kind: 'wireguard', config: text.trim() + '\n', host: i > 0 ? ep.slice(0, i).replace(/^\[|\]$/g, '') : ep, port: i > 0 ? Number(ep.slice(i + 1)) : 51820 };
 }
@@ -131,7 +133,10 @@ function ssUrl(l: string): { method: string; password: string; host: string; por
   const noScheme = l.slice(5);
   const hashIdx = noScheme.indexOf('#');
   const name = hashIdx >= 0 ? decodeURIComponent(noScheme.slice(hashIdx + 1)) : undefined;
-  const main = (hashIdx >= 0 ? noScheme.slice(0, hashIdx) : noScheme).split('?')[0].replace(/\/+$/, '');
+  const path = (hashIdx >= 0 ? noScheme.slice(0, hashIdx) : noScheme).split('?')[0];
+  let end = path.length;
+  while (end > 0 && path[end - 1] === '/') end--; // pas de /\/+$/ : quadratique sur une longue suite de « / »
+  const main = path.slice(0, end);
   let creds: string;
   let hostPort: string;
   if (main.includes('@')) {
@@ -157,7 +162,7 @@ export function parseVpnText(text: string): ParsedVpn[] {
   const out: ParsedVpn[] = [];
   const t = text.replace(/\r/g, '');
   // Blocs OpenVPN : de « client » / première directive jusqu'au prochain </ca>… difficile à couper : on accepte UN .ovpn par appel.
-  if (/^\s*(client|remote\s+\S+)/im.test(t) && /^\s*remote\s+\S+/im.test(t) && /<ca>|^\s*ca\s+/im.test(t)) {
+  if (/^[ \t\u00a0\ufeff]*remote[ \t\u00a0]+\S/im.test(t) && /<ca>|^[ \t\u00a0\ufeff]*ca[ \t\u00a0]+/im.test(t)) {
     try {
       const clean = sanitizeOvpn(t);
       const r = ovpnRemote(clean);
