@@ -315,6 +315,10 @@ export const featFr: Record<string, string> = {
 
   'settings.scraperProxy': 'Proxy sortant du scraper',
   'settings.scraperProxyHint': 'Utilisé uniquement par le scraper pour récupérer les listes de sources (jamais comme fallback des clients). Optionnel.',
+  'settings.geoProvider': 'Service de pays des proxies',
+  'settings.geoProviderHint': 'Trouve le pays de chaque proxy scrapé, par lots de 100. ip-api.com par défaut, sans clé.',
+  'settings.internetdataApiKey': 'Clé API InternetData',
+  'settings.internetdataApiKeyHint': 'Les lots demandent un forfait payant, et chaque proxy compte pour une requête. Sans clé, ip-api.com est utilisé.',
   'catFb.title': 'Fallback par catégorie',
   'catFb.hint': 'Proxy de secours utilisé quand aucun proxy de la catégorie ne répond. Il n’y a pas de fallback global : une catégorie sans URL n’a pas de fallback (le client reçoit l’erreur UHQ_NO_UPSTREAM). Identifiants masqués.',
   'catFb.empty': 'Aucune catégorie : créez-en une dans « Catégories ».',

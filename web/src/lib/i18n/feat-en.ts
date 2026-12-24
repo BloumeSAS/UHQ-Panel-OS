@@ -315,6 +315,10 @@ export const featEn: Record<string, string> = {
 
   'settings.scraperProxy': 'Scraper outbound proxy',
   'settings.scraperProxyHint': 'Used only by the scraper to fetch source lists (never as a customer fallback). Optional.',
+  'settings.geoProvider': 'Proxy country service',
+  'settings.geoProviderHint': 'Finds the country of each scraped proxy, 100 at a time. ip-api.com by default, with no key.',
+  'settings.internetdataApiKey': 'InternetData API key',
+  'settings.internetdataApiKeyHint': 'Looking up a batch needs a paid plan, and each proxy counts as one lookup. Without a key, ip-api.com is used.',
   'catFb.title': 'Fallback per category',
   'catFb.hint': 'Fallback proxy used when no proxy in the category answers. There is no global fallback: a category without URL has no fallback (the customer gets UHQ_NO_UPSTREAM). Credentials masked.',
   'catFb.empty': 'No category: create one in “Categories”.',

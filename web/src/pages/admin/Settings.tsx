@@ -173,6 +173,7 @@ export default function Settings() {
     'vpnCheckApiKey',
     'vpnDetectionApiKey',
     'ip2locationApiKey',
+    'internetdataApiKey',
   ];
 
   const save = async (e: React.FormEvent) => {
@@ -793,6 +794,24 @@ export default function Settings() {
             <F label={t('settings.scraperProxy')} hint={t('settings.scraperProxyHint')}>
               <SecretField k="scraperProxy" form={form} set={set} placeholder="http://user:pass@ip:port  ou  socks5://ip:port" />
             </F>
+
+            <Grid>
+              <F label={t('settings.geoProvider')} hint={t('settings.geoProviderHint')}>
+                <select
+                  value={form.geoProvider || 'ip-api'}
+                  onChange={(e) => set('geoProvider', e.target.value)}
+                  className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  <option value="ip-api">ip-api.com</option>
+                  <option value="internetdata">InternetData</option>
+                </select>
+              </F>
+              {form.geoProvider === 'internetdata' && (
+                <F label={t('settings.internetdataApiKey')} hint={t('settings.internetdataApiKeyHint')}>
+                  <SecretField k="internetdataApiKey" form={form} set={set} placeholder="InternetData" />
+                </F>
+              )}
+            </Grid>
 
             <Grid>
               <F label={t('settings.groqApiKey')} hint={t('settings.groqApiKeyHint')}>

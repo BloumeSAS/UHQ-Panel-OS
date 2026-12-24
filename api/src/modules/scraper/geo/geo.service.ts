@@ -2,10 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ProxyAgent, request } from 'undici';
 import { SettingsService } from '../../../config/settings.service';
 import { buildProxyUrl } from '../../../common/utils/proxy-parse';
+import { geoBatchRequest, geoProviderOf, parseGeoBatch } from './geo-providers';
 
 /**
  * Port of `app/utils/geo.py::GeoResolver`. Resolves IP → country code in
- * batches of 100 via ip-api.com. Uses a process-level cache + optional
+ * batches of 100 via the `geoProvider` setting's service (ip-api.com by default). Uses a process-level cache + optional
  * MaxMind local DB (TODO: add `geoip-lite` or `maxmind` npm bindings).
  */
 @Injectable()
@@ -72,30 +73,33 @@ export class GeoResolver {
     out: Record<string, string>,
     dispatcher: any,
   ): Promise<void> {
+    const apiKey = this.settings.get('internetdataApiKey').trim();
+    const provider = geoProviderOf(this.settings.get('geoProvider'), apiKey);
     for (let attempt = 0; attempt < 3; attempt++) {
       await this.acquire();
       try {
-        const body = JSON.stringify(
-          batch.map((ip) => ({ query: ip, fields: 'query,countryCode,status' })),
-        );
-        const res = await request('http://ip-api.com/batch', {
+        const { url, headers, body } = geoBatchRequest(provider, batch, apiKey);
+        const res = await request(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body,
           dispatcher,
           headersTimeout: 30_000,
           bodyTimeout: 30_000,
         });
         if (res.statusCode === 200) {
-          const data = (await res.body.json()) as any[];
-          for (const item of data) {
-            if (item.status === 'success' && item.query && item.countryCode) {
-              this.cache.set(item.query, item.countryCode);
-              out[item.query] = item.countryCode;
-            }
+          for (const [ip, country] of Object.entries(parseGeoBatch(provider, await res.body.json()))) {
+            this.cache.set(ip, country);
+            out[ip] = country;
           }
           // NB: release happens in `finally` — do NOT release here too, or the
           // semaphore double-decrements and the concurrency cap stops working.
+          return;
+        }
+        if (res.statusCode === 401 || res.statusCode === 402) {
+          // Clé refusée, ou forfait sans les lots : réessayer n'y change rien.
+          this.logger.error(`Geo batch refused by ${provider}: HTTP ${res.statusCode}, check the API key and its plan`);
+          await res.body.dump();
           return;
         }
         if (res.statusCode === 429) {
