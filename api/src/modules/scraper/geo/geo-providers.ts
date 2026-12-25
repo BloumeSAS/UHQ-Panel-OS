@@ -30,18 +30,66 @@ export function geoBatchRequest(
   };
 }
 
-/** Réponse d'un lot → `{ ip: code pays }`. Une IP sans pays, ou refusée par le service, est absente. */
-export function parseGeoBatch(provider: GeoProvider, data: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+export interface GeoBatch {
+  /** `{ ip: code pays }` des IP résolues. */
+  countries: Record<string, string>;
+  /** IP auxquelles InternetData a répondu sans pays : les redemander coûterait une requête de plus à chaque passage. */
+  unknown: string[];
+  /** IP qu'InternetData n'a pas cherchées, quota épuisé : le lot répond 200, et chacune porte un 429 dans `errors`. */
+  refused: string[];
+}
+
+/** Lit la réponse JSON d'un lot. */
+export function parseGeoBatch(provider: GeoProvider, data: unknown): GeoBatch {
+  const out: GeoBatch = { countries: {}, unknown: [], refused: [] };
   if (provider === 'internetdata') {
-    const results = (data as { results?: Record<string, { location?: { country?: string } }> } | null)?.results ?? {};
-    for (const [ip, r] of Object.entries(results)) {
-      if (r?.location?.country) out[ip] = r.location.country;
+    const { results, errors } = (data ?? {}) as {
+      results?: Record<string, { location?: { country?: string } }>;
+      errors?: Record<string, { status?: number }>;
+    };
+    for (const [ip, r] of Object.entries(results ?? {})) {
+      if (r?.location?.country) out.countries[ip] = r.location.country;
+      else out.unknown.push(ip);
+    }
+    for (const [ip, e] of Object.entries(errors ?? {})) {
+      if (e?.status === 429) out.refused.push(ip);
+      else if (e?.status === 400) out.unknown.push(ip);
     }
     return out;
   }
   for (const item of Array.isArray(data) ? data : []) {
-    if (item?.status === 'success' && item.query && item.countryCode) out[item.query] = item.countryCode;
+    if (item?.status === 'success' && item.query && item.countryCode) out.countries[item.query] = item.countryCode;
   }
   return out;
+}
+
+/**
+ * Vrai si InternetData refuse le lot entier et le refusera encore : clé refusée (401, 403), forfait sans les lots (402),
+ * ou quota épuisé (429 sans `Retry-After`, une simple rafale en portant un).
+ */
+export function geoRefused(provider: GeoProvider, status: number, retryAfter: unknown): boolean {
+  if (provider !== 'internetdata') return false;
+  return status === 401 || status === 402 || status === 403 || (status === 429 && !retryAfter);
+}
+
+/** IP restées sans pays, à ne pas redemander avant `ttlMs`. */
+export class UnknownIps {
+  private readonly since = new Map<string, number>();
+  private readonly ttlMs: number;
+
+  constructor(ttlMs: number) {
+    this.ttlMs = ttlMs;
+  }
+
+  add(ip: string, now = Date.now()): void {
+    this.since.set(ip, now);
+  }
+
+  has(ip: string, now = Date.now()): boolean {
+    const at = this.since.get(ip);
+    if (at === undefined) return false;
+    if (now - at < this.ttlMs) return true;
+    this.since.delete(ip);
+    return false;
+  }
 }

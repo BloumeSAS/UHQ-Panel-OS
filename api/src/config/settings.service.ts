@@ -132,7 +132,7 @@ export const SETTING_DEFS = {
   // IP2Location.io : sans clé, 1 000 requêtes par jour ; une clé gratuite en donne 50 000 par mois.
   ip2locationApiKey: { def: '', env: undefined, secret: true },
   // Pays des proxies scrapés : `ip-api` (défaut, sans clé) ou `internetdata`, dont les lots demandent la clé d'un forfait
-  // payant (https://internetdata.io/pricing?utm_source=github&utm_medium=referral&utm_campaign=integration-uhq-panel-os).
+  // payant.
   geoProvider: { def: 'ip-api', env: undefined, secret: false },
   internetdataApiKey: { def: '', env: undefined, secret: true },
   scraperProxy: { def: '', env: 'SCRAPER_PROXY', secret: true },
