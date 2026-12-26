@@ -25,3 +25,15 @@ test('empreintes, flux, REALITY et chemins', () => {
   assert.equal(safePath('/a%F%20b'), '/a%25F%20b');
   assert.equal(safePath(null), '/');
 });
+
+test('réglages Xray recopiés dans les listes : alpn, données anticipées, booléens', async () => {
+  const { alpnFor, isTrue, wsPath } = await import('../src/modules/vpn/link-params.ts');
+  assert.deepEqual(alpnFor('h2,http/1.1', 'ws'), ['http/1.1']);
+  assert.deepEqual(alpnFor('h2,http/1.1', 'grpc'), ['h2', 'http/1.1']);
+  assert.equal(alpnFor('', 'ws'), null);
+  assert.deepEqual(wsPath('/a?ed=2048'), { path: '/a', max_early_data: 2048, early_data_header_name: 'Sec-WebSocket-Protocol' });
+  assert.equal(wsPath('/a?x=1&ed=2560').path, '/a?x=1');
+  assert.deepEqual(wsPath('/a?x=1'), { path: '/a?x=1' });
+  assert.deepEqual(wsPath('/a?ed=abc'), { path: '/a?ed=abc' });
+  assert.ok(isTrue('true') && isTrue('1') && isTrue(1) && !isTrue('0') && !isTrue(undefined) && !isTrue('false'));
+});
