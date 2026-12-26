@@ -408,6 +408,9 @@ export default function Settings() {
               />
             </F>
 
+            <F label={t('settings.siteDescription')} hint={t('settings.siteDescriptionHint')}>
+              <Input value={form.siteDescription ?? ''} maxLength={300} onChange={(e) => set('siteDescription', e.target.value)} />
+            </F>
             <F label={t('settings.panelUrl')} hint={t('settings.panelUrlHint')}>
               <Input
                 value={form.panelUrl ?? ''}
@@ -2246,7 +2249,7 @@ function ResellerSettingsCard() {
           spellCheck={false}
           value={key}
           onChange={(e) => setKey(e.target.value)}
-          placeholder="uhq_… / UHQ-…"
+          placeholder="••••••••"
           className="font-mono"
         />
       </F>
