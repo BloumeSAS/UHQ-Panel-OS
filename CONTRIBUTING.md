@@ -26,7 +26,7 @@ cd web && npm install && npm run dev                                 # panel :51
 - **Settings** are read through `SettingsService` (`api/src/config/settings.service.ts`), never `process.env` in business code.
 - **Auth**: `/api/panel/*` uses JWT, `/api/v1/*` uses the API key. Admin routes use `@Roles('ADMIN')`; user routes filter by owner.
 - **Secrets** are never returned in clear text.
-- **i18n**: every UI string has a French **and** an English key (`web/src/lib/i18n/fr.ts` and `en.ts`).
+- **i18n**: every UI string has a French **and** an English key (`web/src/lib/i18n/fr.ts` and `en.ts`). API messages live in `api/src/common/utils/fr.ts` and `en.ts`.
 - **Database**: the schema is applied with `prisma db push` at boot — keep changes backward compatible.
 - Keep pull requests focused; one topic per PR.
 

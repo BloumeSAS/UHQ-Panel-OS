@@ -5,8 +5,7 @@
   "compilerOptions": {
     "deleteOutDir": true,
     "assets": [
-      { "include": "../static/**/*", "outDir": "dist/static", "watchAssets": true },
-      { "include": "i18n/**/*", "watchAssets": true }
+      { "include": "../static/**/*", "outDir": "dist/static", "watchAssets": true }
     ],
     "plugins": ["@nestjs/swagger"]
   }
