@@ -29,16 +29,30 @@ export function countVpn(prisma: PrismaService): Promise<number> {
 const notIn = (ids: string[]) => Prisma.sql`NOT EXISTS (SELECT 1 FROM unnest(${ids}::text[]) AS k(id) WHERE k.id = b.id)`;
 
 /**
- * VPN morts (3 échecs) : liens de listes publiques et configurations venant d'une source. Un fichier OpenVPN / WireGuard importé à la
+ * Supprime les VPN morts (`minFails` échecs) et renvoie leurs URL : liens de listes publiques et configurations venant d'une source. Un fichier
+ * OpenVPN / WireGuard importé à la
  * main (abonnement personnel) n'est jamais supprimé tout seul.
  */
-export function purgeDeadVpn(prisma: PrismaService, keepIds: string[]): Promise<number> {
-  return retry(
-    () => prisma.$executeRaw`
+export async function purgeDeadVpn(prisma: PrismaService, keepIds: string[], minFails = 3): Promise<string[]> {
+  const rows = await retry(
+    () => prisma.$queryRaw<{ url: string }[]>`
       DELETE FROM "BackendProxy" AS b
-      WHERE b."vpnKind" IS NOT NULL AND NOT b."isBlacklisted" AND NOT b."isWorking" AND b."failCount" >= 3
+      WHERE b."vpnKind" IS NOT NULL AND NOT b."isBlacklisted" AND NOT b."isWorking" AND b."failCount" >= ${minFails}
         AND (b."vpnKind" = 'link' OR b.tags LIKE 'vpnsrc:%')
-        AND ${notIn(keepIds)}`,
+        AND ${notIn(keepIds)}
+      RETURNING b.url`,
+  );
+  return rows.map((r) => r.url);
+}
+
+/** Supprime ces doublons d'IP de sortie, avec la même exception que ci-dessus (fichier personnel importé à la main : gardé). */
+export function deleteDuplicateVpn(prisma: PrismaService, ids: string[]): Promise<{ id: string; url: string }[]> {
+  return retry(
+    () => prisma.$queryRaw<{ id: string; url: string }[]>`
+      DELETE FROM "BackendProxy" AS b
+      WHERE b.id = ANY(${ids}::text[]) AND b."vpnKind" IS NOT NULL AND NOT b."isBlacklisted"
+        AND (b."vpnKind" = 'link' OR b.tags LIKE 'vpnsrc:%')
+      RETURNING b.id, b.url`,
   );
 }
 
