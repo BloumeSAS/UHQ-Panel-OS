@@ -1,5 +1,5 @@
 import { replaceTags } from '../../common/utils/safe-text';
-import { realityParams, safePath, ssCipher, utlsFingerprint, vlessFlow } from './link-params';
+import { alpnFor, isTrue, realityParams, safePath, ssCipher, utlsFingerprint, vlessFlow, wsPath } from './link-params';
 /**
  * Détection et conversion des configurations VPN :
  *  - OpenVPN (.ovpn)          → tunnel noyau géré par OpenVPN ;
@@ -111,7 +111,7 @@ function parseLink(line: string): ParsedVpn | null {
 }
 
 function parseLinkRaw(line: string): ParsedVpn | null {
-  const l = line.trim();
+  const l = line.trim().replace(/&amp;/g, '&'); // liens recopiés d'une page HTML : sans cela, tous leurs réglages étaient ignorés
   const scheme = /^([a-z0-9]+):\/\//i.exec(l)?.[1]?.toLowerCase();
   if (!scheme || !['vless', 'vmess', 'trojan', 'ss', 'hy2', 'hysteria2', 'tuic', 'ssh'].includes(scheme)) return null;
   try {
@@ -207,14 +207,15 @@ export function ovpnEndpoint(config: string): { host: string; port: number } {
 // ───────────────────────────── sing-box ─────────────────────────────
 
 function tlsFrom(params: URLSearchParams, defaults: { enabled: boolean; server?: string }): Record<string, unknown> | undefined {
-  const security = params.get('security') ?? (defaults.enabled ? 'tls' : 'none');
+  // `||` et non `??` : les listes publiques laissent des champs vides (`security=&sni=`), à lire comme absents.
+  const security = params.get('security')?.toLowerCase() || (defaults.enabled ? 'tls' : 'none');
   if (security === 'none') return undefined;
   const tls: Record<string, any> = { enabled: true };
-  const sni = params.get('sni') ?? params.get('peer') ?? params.get('host') ?? defaults.server;
+  const sni = params.get('sni') || params.get('peer') || params.get('host') || defaults.server;
   if (sni) tls.server_name = sni;
-  if (params.get('allowInsecure') === '1' || params.get('insecure') === '1') tls.insecure = true;
-  const alpn = params.get('alpn');
-  if (alpn) tls.alpn = alpn.split(',');
+  if (['allowInsecure', 'insecure', 'allow_insecure', 'skip-cert-verify'].some((k) => isTrue(params.get(k)))) tls.insecure = true;
+  const alpn = alpnFor(params.get('alpn'), params.get('type'));
+  if (alpn) tls.alpn = alpn;
   const fingerprint = utlsFingerprint(params.get('fp'), security === 'reality');
   if (fingerprint) tls.utls = { enabled: true, fingerprint };
   if (security === 'reality') tls.reality = { enabled: true, ...realityParams(params.get('pbk'), params.get('sid')) };
@@ -222,15 +223,21 @@ function tlsFrom(params: URLSearchParams, defaults: { enabled: boolean; server?:
 }
 
 function transportFrom(params: URLSearchParams): Record<string, unknown> | undefined {
-  const type = params.get('type') ?? 'tcp';
+  const type = params.get('type')?.toLowerCase() || 'tcp';
+  // Transports propres à Xray, absents de sing-box : passés pour du TCP simple, ils échouaient toujours, après trois essais.
+  if (['xhttp', 'splithttp', 'kcp', 'mkcp', 'quic'].includes(type)) throw new Error(`transport ${type} non pris en charge`);
   const path = safePath(params.get('path'));
   if (type === 'ws') {
     const host = params.get('host');
-    return { type: 'ws', path, ...(host ? { headers: { Host: host } } : {}) };
+    return { type: 'ws', ...wsPath(path), ...(host ? { headers: { Host: host } } : {}) };
   }
-  if (type === 'grpc') return { type: 'grpc', service_name: params.get('serviceName') ?? params.get('path') ?? '' };
-  if (type === 'httpupgrade') return { type: 'httpupgrade', path, host: params.get('host') || undefined };
-  if (type === 'http' || type === 'h2') return { type: 'http', path, host: params.get('host') ? [params.get('host')] : undefined };
+  if (type === 'grpc') return { type: 'grpc', service_name: params.get('serviceName') || params.get('path') || '' };
+  if (type === 'httpupgrade') return { type: 'httpupgrade', path: wsPath(path).path, host: params.get('host') || undefined };
+  // TCP déguisé en HTTP (`headerType=http`) : même transport « http » côté sing-box.
+  if (type === 'http' || type === 'h2' || params.get('headerType') === 'http') {
+    const hosts = (params.get('host') ?? '').split(',').map((h) => h.trim()).filter(Boolean);
+    return { type: 'http', path: path.split(',')[0], ...(type === 'http' || type === 'h2' ? {} : { method: 'GET' }), ...(hosts.length ? { host: hosts } : {}) };
+  }
   return undefined;
 }
 
@@ -246,6 +253,9 @@ function linkOutbound(link: string): Record<string, unknown> {
     if (j.path) p.set('path', j.path);
     if (j.net) p.set('type', j.net);
     if (j.fp) p.set('fp', j.fp);
+    if (j.alpn) p.set('alpn', String(j.alpn));
+    if (j.type === 'http') p.set('headerType', 'http');
+    if (isTrue(j.allowInsecure ?? j.insecure ?? j['skip-cert-verify']) || j.verify_cert === false) p.set('insecure', '1');
     return {
       type: 'vmess', tag: 'proxy', server: j.add, server_port: Number(j.port), uuid: j.id, security: j.scy || 'auto', alter_id: Number(j.aid || 0),
       ...(tlsFrom(p, { enabled: false, server: j.add }) ? { tls: tlsFrom(p, { enabled: false, server: j.add }) } : {}),
