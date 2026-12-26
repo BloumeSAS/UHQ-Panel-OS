@@ -17,7 +17,7 @@ import {
   Sparkles,
   Github,
 } from 'lucide-react';
-import * as LucideIcons from 'lucide-react';
+import { DynamicIcon } from '@/components/DynamicIcon';
 import { api, apiError } from '@/lib/api';
 import { useI18n, useT } from '@/lib/i18n';
 import {
@@ -117,8 +117,7 @@ interface AddonItem {
 }
 
 function AddonIcon({ name, className = 'h-5 w-5' }: { name?: string; className?: string }) {
-  const Icon = (LucideIcons as any)[name ?? ''] ?? Puzzle;
-  return <Icon className={className} />;
+  return <DynamicIcon name={name} className={className} />;
 }
 
 export default function Addons() {
