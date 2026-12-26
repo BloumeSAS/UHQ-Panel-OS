@@ -2,6 +2,16 @@
 
 Toutes les évolutions d’UHQ Panel OS. [🇬🇧 English](CHANGELOG.md) · 🇫🇷 Français · [Releases GitHub](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [Changelog en ligne](https://uhq-panel-os-docs.bloume.fr/changelog)
 
+## v2.37.x
+
+### v2.37.0 — Import VPN par URL corrigé, panel plus rapide, notes bilingues
+- **VPN** : l'import par URL / abonnement prend toute la liste par défaut (avant : 20 VPN au hasard) ; remettre la même adresse met à jour la source ; résultat de la dernière lecture affiché par source. Les anciennes sources gardent leur limite : mettez « Max » à 0.
+- **Vitesse et référencement** : fichier principal du panel environ 7 fois plus léger, réglage « Description du site », `robots.txt` et plan du site.
+- **UHQ.Monster Reseller 1.4.1** : API v3 (la v2 est fermée), prix exact avant de payer.
+- **Notes de version** en français et en anglais.
+- Lecture plus stricte des adresses IP (contribution de @luxiaoyu070).
+- [UHQ Panel OS v2.37.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.37.0)
+
 ## v2.36.x
 
 ### v2.36.0 — VPN : fin du plafond de tunnels, doublons supprimés, espagnol complet
