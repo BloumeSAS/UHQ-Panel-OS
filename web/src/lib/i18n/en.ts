@@ -731,7 +731,7 @@ const en: Language = {
     'settings.vpnMaxTunnels': "Maximum simultaneous tunnels",
     'settings.vpnMaxTunnelsHint': "Default 100, maximum 50000 (OpenVPN: 2000 max). V2Ray / WireGuard are grouped per process (see 'Tunnels per sing-box process'): 500 tunnels ≈ 300-600 MB measured. OpenVPN: one process per tunnel (10-30 MB), 500 OpenVPN ≈ 5-10 GB of RAM.",
     'settings.vpnRotateMinutes': "Rotate every (minutes)",
-    'settings.vpnRotateMinutesHint': "0 = no rotation (the same tunnels stay active). Default 10.",
+    'settings.vpnRotateMinutesHint': "0 = no rotation (the same tunnels stay active). Default 10. Only applies once the maximum number of tunnels is reached.",
     'settings.vpnRotatePercent': "Share of tunnels replaced at each rotation (%)",
     'settings.vpnRotatePercentHint': "Default 34%. Connections in a replaced tunnel are cut: avoid a very high value with a short rotation.",
     'settings.vpnMaxStored': 'Maximum stored VPNs',
