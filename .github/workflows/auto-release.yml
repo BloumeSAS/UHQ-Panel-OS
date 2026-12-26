@@ -116,6 +116,13 @@ jobs:
             git log --format='- %s' "$last"..HEAD | grep -v -E 'chore\(release\)|^- changelog:' | head -50
           } > "$RUNNER_TEMP/notes.md"
           git log --format='- %s' "$last"..HEAD | grep -v -E 'chore\(release\)|^- changelog:' | head -15 > "$RUNNER_TEMP/docs.md"
+          {
+            echo "## Automatic update"
+            echo
+            echo "Published automatically: no open pull request, no code scanning alert, green CI."
+            echo
+            git log --format='- %s' "$last"..HEAD | grep -v -E 'chore\(release\)|^- changelog:' | head -50
+          } > "$RUNNER_TEMP/notes.en.md"
           echo "go=1" >> "$GITHUB_OUTPUT"
           echo "next=$next" >> "$GITHUB_OUTPUT"
 
@@ -123,5 +130,5 @@ jobs:
         if: steps.check.outputs.go == '1'
         working-directory: UHQ-Panel-OS
         run: |
-          node scripts/release.mjs --version "${{ steps.check.outputs.next }}" --title "Mise à jour automatique" \
-            --notes "$RUNNER_TEMP/notes.md" --docs "$RUNNER_TEMP/docs.md" --message "chore(release): v${{ steps.check.outputs.next }} (auto)"
+          node scripts/release.mjs --version "${{ steps.check.outputs.next }}" --title "Mise à jour automatique" --title-en "Automatic update" \
+            --notes "$RUNNER_TEMP/notes.md" --notes-en "$RUNNER_TEMP/notes.en.md" --docs "$RUNNER_TEMP/docs.md" --docs-en "$RUNNER_TEMP/docs.md" --message "chore(release): v${{ steps.check.outputs.next }} (auto)"
