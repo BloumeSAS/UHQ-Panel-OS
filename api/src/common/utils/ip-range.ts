@@ -10,8 +10,9 @@ function ipv4ToInt(ip: string): number | null {
   if (p.length !== 4) return null;
   let n = 0;
   for (const x of p) {
+    if (!/^\d{1,3}$/.test(x)) return null;
     const v = Number(x);
-    if (!Number.isInteger(v) || v < 0 || v > 255) return null;
+    if (v > 255) return null;
     n = n * 256 + v;
   }
   return n;
@@ -63,7 +64,11 @@ export function isCloudflareIp(ipIn: string): boolean {
 /** Adresse privée / locale (pas joignable depuis Internet). */
 export function isPrivateIp(ip: string): boolean {
   const n = ipv4ToInt(ip);
-  if (n === null) return ip === '::1' || ip.toLowerCase().startsWith('fc') || ip.toLowerCase().startsWith('fd');
+  if (n === null) {
+    const big = ipv6ToBig(ip);
+    if (big === null) return false;
+    return big === 1n || (big >> 121n) === 0x7en;
+  }
   return (
     ip.startsWith('10.') || ip.startsWith('127.') || ip.startsWith('192.168.') ||
     (n >= ipv4ToInt('172.16.0.0')! && n <= ipv4ToInt('172.31.255.255')!) || ip.startsWith('169.254.')
