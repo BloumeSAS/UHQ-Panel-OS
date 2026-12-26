@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Sparkles } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
 import { Button } from '@/components/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/dialog';
-import { Markdown } from '@/components/Markdown';
+
+const Markdown = lazy(() => import('@/components/Markdown').then((m) => ({ default: m.Markdown })));
 
 const SEEN_KEY = 'uhq_seen_version';
 
@@ -13,6 +14,8 @@ interface Release {
   tag: string;
   name: string;
   body: string;
+  nameEn?: string | null;
+  bodyEn?: string | null;
   publishedAt: string;
 }
 
@@ -29,7 +32,8 @@ const cmp = (a: string, b: string) => {
  * dernière visite (admins). Premier affichage sur un navigateur : on mémorise la version sans rien montrer.
  */
 export function WhatsNew() {
-  const t = useT();
+  const { t, lang } = useI18n();
+  const en = lang !== 'fr';
   const [releases, setReleases] = useState<Release[] | null>(null);
   const [current, setCurrent] = useState('');
 
@@ -100,8 +104,10 @@ export function WhatsNew() {
         <div className="space-y-5">
           {releases?.map((r) => (
             <section key={r.tag}>
-              <h3 className="font-mono text-sm font-semibold text-primary">{r.name || r.tag}</h3>
-              <Markdown className="mt-1 min-w-0 break-words text-sm">{r.body}</Markdown>
+              <h3 className="font-mono text-sm font-semibold text-primary">{(en && r.nameEn) || r.name || r.tag}</h3>
+              <Suspense fallback={null}>
+                <Markdown className="mt-1 min-w-0 break-words text-sm">{(en && r.bodyEn) || r.body}</Markdown>
+              </Suspense>
             </section>
           ))}
         </div>
