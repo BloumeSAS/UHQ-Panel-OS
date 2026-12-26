@@ -47,3 +47,26 @@ export function realityParams(pbk: string | null, sid: string | null): { public_
 export function safePath(path: string | null): string {
   return (path || '/').replace(/%(?![0-9a-fA-F]{2})/g, '%25');
 }
+
+export function isTrue(v: unknown): boolean {
+  return v === true || v === 1 || v === '1' || v === 'true';
+}
+
+/** WebSocket et HTTPUpgrade ne passent qu'en HTTP/1.1 : un `alpn=h2` recopié tel quel faisait échouer la connexion. */
+export function alpnFor(alpn: string | null, transport: string | null): string[] | null {
+  const list = (alpn ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+  if (list.length === 0) return null;
+  const type = transport?.toLowerCase();
+  return type === 'ws' || type === 'httpupgrade' ? ['http/1.1'] : list;
+}
+
+/** `?ed=2048` dans un chemin WebSocket est un réglage Xray (données anticipées), pas une partie du chemin. */
+export function wsPath(path: string): { path: string; max_early_data?: number; early_data_header_name?: string } {
+  const cut = path.indexOf('?');
+  if (cut < 0) return { path };
+  const query = path.slice(cut + 1).split('&');
+  const ed = query.find((q) => /^ed=\d{1,5}$/.test(q));
+  if (!ed) return { path };
+  const rest = query.filter((q) => q !== ed).join('&');
+  return { path: (path.slice(0, cut) || '/') + (rest ? `?${rest}` : ''), max_early_data: Number(ed.slice(3)), early_data_header_name: 'Sec-WebSocket-Protocol' };
+}
