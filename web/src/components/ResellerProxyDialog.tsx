@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, KeyRound, Minus, Plus } from 'lucide-react';
 import { addonApi } from '@/lib/addonApi';
 import { apiError } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
 import { Button, Input, Label } from '@/components/ui';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -22,10 +22,11 @@ interface Match {
   status: string;
   totalGb: number;
   usedGb: number;
-  priceUnit: 'GB' | 'MB';
+  /** Prix d'un Go, remise revendeur comprise (null = offre retirée de la vente). */
+  pricePerGb: number | null;
   minAmount: number | null;
   maxAmount: number | null;
-  capabilities: { resetPassword?: boolean; removeBandwidth?: boolean; refundPolicy?: string };
+  removal: { removableGb: number; refund: number; refundPercent: number } | null;
 }
 
 const BASE = '/reseller/api/reseller';
@@ -45,7 +46,7 @@ function usernameOf(url?: string): string {
  * acheté avec votre compte revendeur est signalé comme tel et rien n'est modifié.
  */
 export function ResellerProxyDialog({ proxy, onClose, onChanged }: { proxy: PoolProxyRef; onClose: () => void; onChanged: () => void }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const [match, setMatch] = useState<Match | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'notfound' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -85,11 +86,14 @@ export function ResellerProxyDialog({ proxy, onClose, onChanged }: { proxy: Pool
     }
   };
 
-  const unit = match?.priceUnit === 'MB' ? 'Mo' : 'Go';
+  const unit = lang === 'fr' ? 'Go' : 'GB';
   const amountNum = Number(amount);
   const outOfLimits = !!match && match.minAmount !== null && (amountNum < match.minAmount || (match.maxAmount !== null && amountNum > match.maxAmount));
   const pct = match && match.totalGb > 0 ? Math.min(100, (match.usedGb / match.totalGb) * 100) : 0;
-  const policy = match?.capabilities?.refundPolicy;
+  const removal = match?.removal;
+  const nothingToRemove = !!removal && removal.removableGb < 1;
+  const cost = match?.pricePerGb != null && amountNum > 0 ? Math.round(match.pricePerGb * amountNum * 100) / 100 : null;
+  const euros = (n: number) => n.toLocaleString(lang, { style: 'currency', currency: 'EUR' });
 
   return (
     <Dialog open onOpenChange={(o) => !o && !busy && onClose()}>
@@ -141,12 +145,12 @@ export function ResellerProxyDialog({ proxy, onClose, onChanged }: { proxy: Pool
                 <div className="space-y-1.5">
                   <Label>{t('resPool.amount').replace('{unit}', unit)}</Label>
                   <div className="flex gap-2">
-                    <Input type="number" min={0} step="any" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-9" />
+                    <Input type="number" min={1} step={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="h-9" />
                     <Button
                       type="button"
                       className="h-9 gap-1.5"
-                      disabled={busy || !(amountNum > 0) || outOfLimits}
-                      onClick={() => run(async () => (await addonApi.post(`${BASE}/proxies/${match.id}/balance`, { action: 'add', amountGb: amountNum })).data.message || t('resPool.added'))}
+                      disabled={busy || !Number.isInteger(amountNum) || amountNum < 1 || outOfLimits}
+                      onClick={() => run(async () => (await addonApi.post(`${BASE}/proxies/${match.id}/balance`, { action: 'add', amountGb: amountNum, ...(cost !== null ? { expectedPrice: cost } : {}) })).data.message || t('resPool.added'))}
                     >
                       <Plus className="h-3.5 w-3.5" /> {t('resPool.add')}
                     </Button>
@@ -156,13 +160,14 @@ export function ResellerProxyDialog({ proxy, onClose, onChanged }: { proxy: Pool
                       {t('resPool.limits').replace('{min}', String(match.minAmount)).replace('{max}', match.maxAmount === null ? '∞' : String(match.maxAmount)).replace('{unit}', unit)}
                     </p>
                   )}
+                  {cost !== null && <p className="text-xs">{t('resPool.cost').replace('{cost}', euros(cost))}</p>}
                 </div>
 
                 <div className="flex flex-wrap gap-2">
-                  <Button type="button" variant="outline" className="gap-1.5" disabled={busy || match.capabilities.removeBandwidth === false} onClick={() => setStep('remove')}>
+                  <Button type="button" variant="outline" className="gap-1.5" disabled={busy || nothingToRemove} onClick={() => setStep('remove')}>
                     <Minus className="h-3.5 w-3.5" /> {t('resPool.remove')}
                   </Button>
-                  <Button type="button" variant="outline" className="gap-1.5" disabled={busy || match.capabilities.resetPassword === false} onClick={() => setStep('reset')}>
+                  <Button type="button" variant="outline" className="gap-1.5" disabled={busy} onClick={() => setStep('reset')}>
                     <KeyRound className="h-3.5 w-3.5" /> {t('resPool.reset')}
                   </Button>
                 </div>
@@ -173,7 +178,9 @@ export function ResellerProxyDialog({ proxy, onClose, onChanged }: { proxy: Pool
               <div className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
                 <p className="text-sm">{t('resPool.removeBody')}</p>
                 <p className="text-xs text-muted-foreground">
-                  {policy === 'full' ? t('resPool.refundFull') : policy === 'min_1gb' ? t('resPool.refundMin1') : policy === 'none' ? t('resPool.refundNone') : t('resPool.refundUnknown')}
+                  {removal
+                    ? t('resPool.refund').replace('{gb}', removal.removableGb.toLocaleString(lang)).replace('{refund}', euros(removal.refund)).replace('{percent}', String(removal.refundPercent))
+                    : t('resPool.refundUnknown')}
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" disabled={busy} onClick={() => setStep('idle')}>{t('common.cancel')}</Button>
