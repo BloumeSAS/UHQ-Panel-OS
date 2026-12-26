@@ -96,7 +96,7 @@ export class HealthWatchService implements OnModuleInit, OnModuleDestroy {
   }
 
   private lang(): 'fr' | 'en' {
-    return this.settings.get('defaultLang') === 'en' ? 'en' : 'fr';
+    return this.settings.get('defaultLang') === 'fr' ? 'fr' : 'en';
   }
 
   private fill(text: string, data?: Record<string, string | number>) {

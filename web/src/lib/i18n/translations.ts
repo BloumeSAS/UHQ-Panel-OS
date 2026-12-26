@@ -1,5 +1,6 @@
 import fr from './fr';
 import en from './en';
+import es from './es';
 
 export interface LanguageMeta {
   code: string;
@@ -17,6 +18,7 @@ export interface Language {
 export const TRANSLATIONS: Record<string, Language> = {
   fr,
   en,
+  es,
 };
 
 export const DEFAULT_LANG = 'fr';

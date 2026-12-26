@@ -72,7 +72,7 @@ export class CustomerAlertsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private lang(): 'fr' | 'en' {
-    return this.settings.get('defaultLang') === 'en' ? 'en' : 'fr';
+    return this.settings.get('defaultLang') === 'fr' ? 'fr' : 'en';
   }
 
   /** Une passe : exposée pour les tests. Renvoie le nombre d'alertes envoyées. */
