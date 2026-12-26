@@ -43,8 +43,8 @@ docs/
 claude/
 CLAUDE.md
 .claude/
-scripts/*
-!scripts/release.mjs
+**/scripts/*
+!/scripts/release.mjs
 api/logs/
 
 # Override local docker-compose (ex: exposer le port 8000 pour un accès direct
