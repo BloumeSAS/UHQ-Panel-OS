@@ -515,7 +515,7 @@ export default function Pool() {
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground/70" />
             <Input
               className="pl-9 h-9"
-              placeholder="Rechercher..."
+              placeholder={t('gsearch.button')}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
