@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw, ExternalLink, CheckCircle2, AlertCircle, Github, History, Rocket, Loader2 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { useT } from '@/lib/i18n';
+import { useI18n } from '@/lib/i18n';
 import { useAuth } from '@/lib/auth';
 import { Button, Card, CardContent, CardHeader, CardTitle } from '@/components/ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/dialog';
@@ -15,13 +15,17 @@ interface Release {
   tag: string;
   name: string;
   body: string;
+  /** Notes en anglais (absentes = seulement en français). */
+  nameEn?: string | null;
+  bodyEn?: string | null;
   url: string;
   publishedAt: string;
   prerelease: boolean;
 }
 
 export default function About() {
-  const t = useT();
+  const { t, lang } = useI18n();
+  const en = lang !== 'fr';
   const { user } = useAuth();
   const isAdmin = user?.role === 'ADMIN';
   const { data } = useQuery({
@@ -241,7 +245,7 @@ export default function About() {
                   <span className="absolute -left-[1.45rem] top-1 h-2.5 w-2.5 rounded-full bg-primary" />
                   <div className="flex flex-wrap items-center gap-2">
                     <a href={r.url} target="_blank" rel="noopener noreferrer" className="font-mono text-sm font-semibold text-primary hover:underline break-all">
-                      {r.name || r.tag}
+                      {(en && r.nameEn) || r.name || r.tag}
                     </a>
                     {r.prerelease && (
                       <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -252,7 +256,7 @@ export default function About() {
                       {new Date(r.publishedAt).toLocaleDateString()}
                     </span>
                   </div>
-                  {r.body && <Markdown className="mt-1 min-w-0 break-words">{r.body}</Markdown>}
+                  {r.body && <Markdown className="mt-1 min-w-0 break-words">{(en && r.bodyEn) || r.body}</Markdown>}
                 </li>
               ))}
             </ol>
