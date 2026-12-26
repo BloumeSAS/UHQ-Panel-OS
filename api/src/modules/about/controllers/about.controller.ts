@@ -13,6 +13,7 @@ import { AuditService } from '../../audit/audit.service';
 import { BackupService } from '../../backup/backup.service';
 import { SettingsService } from '../../../config/settings.service';
 import { APP_VERSION } from '../../../version';
+import { parseChangelog, splitNotes } from '../release-notes';
 
 const CURRENT_VERSION = APP_VERSION;
 const GITHUB_REPO = 'BloumeSAS/UHQ-Panel-OS';
@@ -210,18 +211,36 @@ export class AboutController {
         headers: { 'User-Agent': 'UHQ-Panel-OS', Accept: 'application/vnd.github+json' },
       });
       const body = (await res.body.json()) as any[];
-      const data = (Array.isArray(body) ? body : []).map((r) => ({
-        tag: r.tag_name,
-        name: r.name || r.tag_name,
-        body: r.body || '',
-        url: r.html_url,
-        publishedAt: r.published_at,
-        prerelease: !!r.prerelease,
-      }));
+      const english = await this.englishChangelog();
+      const data = (Array.isArray(body) ? body : []).map((r) => {
+        const { fr, en } = splitNotes(r.name || r.tag_name, r.body || '');
+        const translated = en ?? english.get(r.tag_name);
+        return {
+          tag: r.tag_name,
+          name: fr.title,
+          body: fr.body,
+          nameEn: translated?.title ?? null,
+          bodyEn: translated?.body ?? null,
+          url: r.html_url,
+          publishedAt: r.published_at,
+          prerelease: !!r.prerelease,
+        };
+      });
       this.releasesCache = { at: Date.now(), data };
       return { status: 'success', data };
     } catch (e) {
       return { status: 'error', message: String((e as Error)?.message ?? e), data: [] };
+    }
+  }
+
+  /** Notes anglaises des anciennes versions (CHANGELOG.md du dépôt) ; injoignable = notes françaises seules. */
+  private async englishChangelog() {
+    try {
+      const res = await request(`https://raw.githubusercontent.com/${GITHUB_REPO}/main/CHANGELOG.md`, { method: 'GET', headersTimeout: 8000, bodyTimeout: 8000 });
+      const text = await res.body.text();
+      return parseChangelog(res.statusCode === 200 ? text : '');
+    } catch {
+      return parseChangelog('');
     }
   }
 
