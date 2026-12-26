@@ -12,7 +12,7 @@
 [![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-uhq--panel--os--docs.bloume.fr-0ea5e9)](https://uhq-panel-os-docs.bloume.fr)
 
-[Documentation](https://uhq-panel-os-docs.bloume.fr) · [Présentation vidéo](https://youtu.be/UUASI5vbf2Q) · [Guide d'installation](https://youtu.be/bF2yE-W-93s) · [Changelog](CHANGELOG.md) · [Sécurité](SECURITY.md)
+[Documentation](https://uhq-panel-os-docs.bloume.fr) · [Présentation vidéo](https://youtu.be/UUASI5vbf2Q) · [Guide d'installation](https://youtu.be/bF2yE-W-93s) · [Changelog](CHANGELOG.fr.md) · [Sécurité](SECURITY.md)
 
 [🇬🇧 English](README.md) · 🇫🇷 Français
 
