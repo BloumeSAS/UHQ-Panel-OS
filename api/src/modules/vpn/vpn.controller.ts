@@ -18,7 +18,7 @@ export class VpnController {
 
   @Get('status')
   async status(@Query('refresh') refresh?: string) {
-    return { status: 'success', capabilities: await this.vpn.capabilities(refresh === '1'), ...this.vpn.summary(), sources: this.vpn.getSources() };
+    return { status: 'success', capabilities: await this.vpn.capabilities(refresh === '1'), ...this.vpn.summary(), sources: this.vpn.sourcesWithRuns() };
   }
 
   @Get('vpngate/countries')
@@ -58,10 +58,11 @@ export class VpnController {
     if (best.length === 0) throw new BadRequestException('Aucun serveur VPNGate pour ce(s) pays');
     let sourceId: string | undefined;
     if (body?.keepUpdated) {
-      const sources = this.vpn.getSources();
-      sourceId = `vpngate-${Date.now().toString(36)}`;
-      sources.push({ id: sourceId, provider: 'vpngate', countries, perCountry, pool: body.pool ?? '', enabled: true, expiresDays: body.expiresDays });
-      await this.vpn.setSources(sources);
+      sourceId = await this.vpn
+        .saveSource({ id: `vpngate-${Date.now().toString(36)}`, provider: 'vpngate', countries, perCountry, pool: body.pool ?? '', enabled: true, expiresDays: body.expiresDays })
+        .catch((e) => {
+          throw new BadRequestException((e as Error).message);
+        });
     }
     const r = await this.vpn.importConfigs(
       best.map((s) => ({ kind: 'openvpn' as const, config: s.config, host: s.ip, port: s.port, country: s.countryCode })),
@@ -98,19 +99,10 @@ export class VpnController {
   @Post('url/import')
   async urlImport(@Body() body: { url?: string; pool?: string; max?: number; keepUpdated?: boolean; expiresDays?: number }) {
     const url = String(body?.url ?? '').trim();
-    const max = importLimit(body?.max, 20);
-    let sourceId: string | undefined;
-    if (body?.keepUpdated) {
-      const sources = this.vpn.getSources();
-      sourceId = `url-${Date.now().toString(36)}`;
-      sources.push({ id: sourceId, provider: 'url', url, max, countries: [], perCountry: 0, pool: body.pool ?? '', enabled: true, expiresDays: body.expiresDays });
-      await this.vpn.setSources(sources);
-    }
     try {
-      const prev = await this.vpn.previewUrl(url);
-      if (prev.total === 0) throw new Error('aucune configuration reconnue à cette adresse');
-      const r = await this.vpn.syncOneUrl(url, max, body?.pool ?? null, sourceId, body?.expiresDays);
-      return { status: 'success', found: prev.total, ...r };
+      // Sans limite précisée : toute la liste (dans une liste publique la plupart des serveurs sont éteints, en tirer 20 ne donnait souvent rien).
+      const r = await this.vpn.importUrl(url, { max: importLimit(body?.max, 0), pool: body?.pool || null, keepUpdated: !!body?.keepUpdated, expiresDays: body?.expiresDays });
+      return { status: 'success', ...r };
     } catch (e) {
       throw new BadRequestException(`Import impossible : ${(e as Error).message}`);
     }
@@ -136,6 +128,11 @@ export class VpnController {
   @Audited('vpn.sync')
   @Post('sources/sync')
   async sync() {
-    return { status: 'success', ...(await this.vpn.syncSources()) };
+    // Beaucoup de sources = parfois plus de 100 s (limite de Cloudflare) : au-delà de 60 s, la synchronisation continue en tâche de fond.
+    const job = this.vpn.syncSources();
+    let timer: NodeJS.Timeout | undefined;
+    const r = await Promise.race([job, new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 60_000)))]).finally(() => clearTimeout(timer));
+    if (!r) job.catch(() => undefined);
+    return { status: 'success', ...(r ?? { added: 0, removed: 0, running: true }) };
   }
 }
