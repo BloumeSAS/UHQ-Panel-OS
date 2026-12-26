@@ -731,7 +731,7 @@ const es: Language = {
     'settings.vpnMaxTunnels': 'Máximo de túneles simultáneos',
     'settings.vpnMaxTunnelsHint': 'Por defecto 100, máximo 50 000 (OpenVPN: máximo 2000). V2Ray / WireGuard se agrupan por proceso (consulta «Túneles por proceso sing-box»): 500 túneles ≈ 300-600 MB medidos. OpenVPN: un proceso por túnel (10-30 MB), 500 OpenVPN ≈ 5-10 GB de RAM.',
     'settings.vpnRotateMinutes': 'Rotar cada (minutos)',
-    'settings.vpnRotateMinutesHint': '0 = sin rotación (los mismos túneles siguen activos). Por defecto 10.',
+    'settings.vpnRotateMinutesHint': '0 = sin rotación (los mismos túneles siguen activos). Por defecto 10. Solo actúa cuando se alcanza el máximo de túneles.',
     'settings.vpnRotatePercent': 'Parte de los túneles que se sustituye en cada rotación (%)',
     'settings.vpnRotatePercentHint': 'Por defecto 34 %. Las conexiones de un túnel sustituido se cortan: evita un valor muy alto con una rotación corta.',
     'settings.vpnMaxStored': 'Máximo de VPN guardadas',
