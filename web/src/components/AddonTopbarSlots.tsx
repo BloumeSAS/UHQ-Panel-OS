@@ -9,7 +9,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Puzzle, ChevronDown, UserCircle } from 'lucide-react';
-import * as LucideIcons from 'lucide-react';
+import { DynamicIcon } from '@/components/DynamicIcon';
 import { useT } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
@@ -21,8 +21,7 @@ export interface TopbarSlotItem {
 }
 
 function SlotIcon({ name, className }: { name?: string; className?: string }) {
-  const Icon = name ? ((LucideIcons as any)[name] ?? Puzzle) : Puzzle;
-  return <Icon className={cn('h-4 w-4', className)} />;
+  return <DynamicIcon name={name} className={cn('h-4 w-4', className)} />;
 }
 
 interface Props {
