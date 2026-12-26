@@ -1,7 +1,6 @@
 import { useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import * as LucideIcons from 'lucide-react';
-import { Puzzle } from 'lucide-react';
+import { iconByName } from '@/components/DynamicIcon';
 import { api, getToken } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
@@ -76,7 +75,7 @@ export function AddonPageBar() {
         const label = widget.label ? t(widget.label) : addon.manifest?.icon
           ? undefined
           : null;
-        const Icon = (LucideIcons as any)[addon.manifest?.icon ?? ''] ?? Puzzle;
+        const Icon = iconByName(addon.manifest?.icon ?? '');
         const url = buildUrl(addon.baseUrl, widget.path, {
           lang,
           theme,
