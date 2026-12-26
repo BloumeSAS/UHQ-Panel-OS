@@ -19,7 +19,10 @@ interface Status {
   counts?: { up: number; starting: number; total: number; exitIps: number; duplicates?: number };
   tunnels: { id: string; kind: string; state: string; error?: string; exitIp?: string; latencyMs?: number }[];
   lastImport?: { total: number; pending: number; ok: number; duplicates: number; failed: number } | null;
-  sources: { id: string; provider?: 'vpngate' | 'url'; url?: string; max?: number; countries: string[]; perCountry: number; pool: string; enabled: boolean }[];
+  sources: {
+    id: string; provider?: 'vpngate' | 'url'; url?: string; max?: number; countries: string[]; perCountry: number; pool: string; enabled: boolean;
+    last?: { at: number; found?: number; added?: number; full?: boolean; error?: string } | null;
+  }[];
 }
 interface Imported {
   imported: number;
@@ -50,7 +53,14 @@ const L = {
     tabManual: 'Import manuel',
     tabUrl: 'URL / abonnement',
     urlHelp: 'Adresse (https) d’une page, d’un fichier texte ou d’un abonnement qui publie des configurations en clair : liens vless:// vmess:// trojan:// ss:// hy2://, liste encodée en base64, ou une configuration WireGuard / OpenVPN. Les pages protégées par un contrôle anti-robot ou qui créent un compte par visiteur ne peuvent pas être lues automatiquement : utilisez l’import manuel.',
-    urlMax: 'Nombre maximum de VPN (0 = tous)',
+    urlMax: 'Nombre maximum de VPN (0 = tous, conseillé)',
+    urlMaxHint: 'Dans une liste publique, la plupart des serveurs sont éteints : une petite limite donne souvent zéro VPN qui marche.',
+    max: 'Max (0 = tous)',
+    neverSynced: 'Pas encore synchronisée depuis le démarrage du panel.',
+    lastSync: '{time} : {found} trouvés, +{added} ajoutés',
+    lastFull: 'stock plein, rien de repris (Paramètres → Scraper → VPN → VPN conservés au maximum)',
+    lastError: '{time} : échec ({error})',
+    syncRunning: 'La synchronisation continue en arrière-plan.',
     urlMulti: 'Plusieurs adresses possibles (une par ligne). Les liens GitHub (github.com/…/blob/…) sont convertis automatiquement en fichier brut.',
     files: 'Importer des fichiers (.txt, .ovpn, .conf…)',
     filesLoaded: '{n} fichier(s) prêt(s) à importer',
@@ -110,7 +120,14 @@ const L = {
     tabManual: 'Manual import',
     tabUrl: 'URL / subscription',
     urlHelp: 'Address (https) of a page, text file or subscription that publishes plain configurations: vless:// vmess:// trojan:// ss:// hy2:// links, a base64 list, or a WireGuard / OpenVPN configuration. Pages behind bot protection or that create one account per visitor cannot be read automatically: use manual import.',
-    urlMax: 'Maximum number of VPNs (0 = all)',
+    urlMax: 'Maximum number of VPNs (0 = all, recommended)',
+    urlMaxHint: 'In a public list most servers are offline: a small limit often leaves no working VPN at all.',
+    max: 'Max (0 = all)',
+    neverSynced: 'Not synchronised yet since the panel started.',
+    lastSync: '{time}: {found} found, +{added} added',
+    lastFull: 'stock full, nothing taken (Settings → Scraper → VPN → maximum stored VPNs)',
+    lastError: '{time}: failed ({error})',
+    syncRunning: 'The synchronisation continues in the background.',
     urlMulti: 'Several addresses allowed (one per line). GitHub links (github.com/…/blob/…) are converted to the raw file automatically.',
     files: 'Import files (.txt, .ovpn, .conf…)',
     filesLoaded: '{n} file(s) ready to import',
@@ -394,7 +411,7 @@ function GateTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: str
 function UrlTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: string }[]; onDone: () => void }) {
   const [url, setUrl] = useState('');
   const [pool, setPool] = useState('');
-  const [max, setMax] = useState(20);
+  const [max, setMax] = useState(0);
   const [keep, setKeep] = useState(true);
   const [expiresDays, setExpiresDays] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -415,7 +432,7 @@ function UrlTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: stri
     setBusy(true);
     try {
       const { data: r } = await api.post('/vpn/url/import', { url, pool: pool || undefined, max, keepUpdated: keep, expiresDays });
-      toast.success(importedText(T, r));
+      toast.success(`${T.urlFound.replace('{n}', String(r.found ?? 0))}. ${importedText(T, r)}`);
       onDone();
     } catch (e) {
       toast.error(apiError(e));
@@ -433,6 +450,7 @@ function UrlTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: stri
         <div className="space-y-1.5">
           <Label>{T.urlMax}</Label>
           <Input type="number" min={0} value={max} onChange={(e) => setMax(Math.max(0, Number(e.target.value) || 0))} />
+          <p className="text-[11px] text-muted-foreground">{T.urlMaxHint}</p>
         </div>
       </div>
       <label className="flex cursor-pointer items-center gap-2 text-sm">
@@ -530,6 +548,14 @@ function ManualTab({ T, pools, onDone }: { T: Dict; pools: { id: string; name: s
   );
 }
 
+function runText(T: Dict, last: Status['sources'][number]['last']): string {
+  if (!last) return T.neverSynced;
+  const time = new Date(last.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  if (last.error) return T.lastError.replace('{time}', time).replace('{error}', last.error);
+  if (last.full) return `${time} : ${T.lastFull}`;
+  return T.lastSync.replace('{time}', time).replace('{found}', String(last.found ?? 0)).replace('{added}', String(last.added ?? 0));
+}
+
 function StateTab({ T, status, onChanged }: { T: Dict; status?: Status; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const save = async (sources: Status['sources']) => {
@@ -544,7 +570,7 @@ function StateTab({ T, status, onChanged }: { T: Dict; status?: Status; onChange
     setBusy(true);
     try {
       const { data: r } = await api.post('/vpn/sources/sync');
-      toast.success(T.synced.replace('{a}', String(r.added)).replace('{r}', String(r.removed)));
+      toast.success(r.running ? T.syncRunning : T.synced.replace('{a}', String(r.added)).replace('{r}', String(r.removed)));
       onChanged();
     } catch (e) {
       toast.error(apiError(e));
@@ -572,11 +598,28 @@ function StateTab({ T, status, onChanged }: { T: Dict; status?: Status; onChange
                 <input type="checkbox" checked={s.enabled} onChange={(e) => save(status.sources.map((x) => (x.id === s.id ? { ...x, enabled: e.target.checked } : x)))} />
                 <span className="min-w-0 flex-1">
                   {s.provider === 'url' ? (
-                    <><b>URL</b> · <span className="font-mono">{(s.url ?? '').replace(/^https:\/\//, '').slice(0, 48)}</span> · max {s.max ?? 20} · {s.pool || T.noPool}</>
+                    <><b>URL</b> · <span className="font-mono">{(s.url ?? '').replace(/^https:\/\//, '').slice(0, 48)}</span> · {s.pool || T.noPool}</>
                   ) : (
                     <><b>VPNGate</b> · {s.countries.length ? s.countries.join(', ') : '*'} · {s.perCountry}/{T.perCountry.toLowerCase()} · {s.pool || T.noPool}</>
                   )}
+                  <span className={cn('block', s.last?.error || s.last?.full ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>{runText(T, s.last)}</span>
                 </span>
+                {s.provider === 'url' && (
+                  <label className="flex items-center gap-1 text-muted-foreground">
+                    {T.max}
+                    <Input
+                      key={s.max}
+                      type="number"
+                      min={0}
+                      defaultValue={s.max ?? 20}
+                      className="h-7 w-20 text-xs"
+                      onBlur={(e) => {
+                        const max = Math.max(0, Number(e.target.value) || 0);
+                        if (max !== (s.max ?? 20)) void save(status.sources.map((x) => (x.id === s.id ? { ...x, max } : x)));
+                      }}
+                    />
+                  </label>
+                )}
                 <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => save(status.sources.filter((x) => x.id !== s.id))} aria-label="delete"><Trash2 className="h-3.5 w-3.5" /></button>
               </li>
             ))}
