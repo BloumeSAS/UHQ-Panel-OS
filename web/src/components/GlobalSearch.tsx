@@ -5,6 +5,7 @@ import { Search, CornerDownLeft } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { useT } from '@/lib/i18n';
 
 interface NavItem {
   to: string;
@@ -22,6 +23,7 @@ interface ResultItem {
 
 /** Palette de commandes Cmd/Ctrl+K : navigation + recherche sous-users/users (admin). */
 export function GlobalSearch({ nav }: { nav: NavItem[] }) {
+  const t = useT();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
@@ -94,10 +96,10 @@ export function GlobalSearch({ nav }: { nav: NavItem[] }) {
       <button
         onClick={() => setOpen(true)}
         className="hidden sm:flex items-center gap-2 h-9 rounded-md border border-input bg-background px-3 text-sm text-muted-foreground hover:bg-muted/50 transition-colors"
-        aria-label="Recherche globale"
+        aria-label={t('gsearch.label')}
       >
         <Search className="h-3.5 w-3.5" />
-        <span>Rechercher…</span>
+        <span>{t('gsearch.button')}</span>
         <kbd className="ml-2 rounded border bg-muted px-1.5 py-0.5 text-[10px] font-mono">Ctrl K</kbd>
       </button>
     );
@@ -120,13 +122,13 @@ export function GlobalSearch({ nav }: { nav: NavItem[] }) {
               if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIndex((i) => Math.max(i - 1, 0)); }
               if (e.key === 'Enter' && results[activeIndex]) go(results[activeIndex]);
             }}
-            placeholder="Aller à une page, un sous-user, un utilisateur…"
+            placeholder={t('gsearch.placeholder')}
             className="flex-1 h-12 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
           />
         </div>
         <div className="max-h-80 overflow-y-auto py-1">
           {!results.length && (
-            <p className="px-4 py-6 text-center text-sm text-muted-foreground">Aucun résultat</p>
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">{t('gsearch.empty')}</p>
           )}
           {results.map((item, i) => (
             <button
@@ -145,7 +147,7 @@ export function GlobalSearch({ nav }: { nav: NavItem[] }) {
           ))}
         </div>
         <div className="flex items-center justify-end gap-1 border-t px-3 py-1.5 text-[10px] text-muted-foreground">
-          <CornerDownLeft className="h-3 w-3" /> pour ouvrir · Échap pour fermer
+          <CornerDownLeft className="h-3 w-3" /> {t('gsearch.hint')}
         </div>
       </div>
     </div>
