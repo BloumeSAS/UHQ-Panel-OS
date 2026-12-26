@@ -35,7 +35,7 @@ import {
   ShieldAlert,
   LifeBuoy,
 } from 'lucide-react';
-import * as LucideIcons from 'lucide-react';
+import { iconByName } from '@/components/DynamicIcon';
 import { useAuth } from '@/lib/auth';
 import { useSite } from '@/lib/site';
 import { useI18n } from '@/lib/i18n';
@@ -272,11 +272,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
       return pages
         .filter((p: any) => (p.showInNavbar !== false || (isRegularUser && p.primary)) && (!p.adminOnly || isAdmin))
         .map((p: any) => {
-          const IconComponent = (LucideIcons as any)[p.icon ?? a.manifest?.icon ?? 'Puzzle'];
           const item: NavItem = {
             to: `/addons/${a.id}/${encodeURIComponent(p.path)}`,
             label: t(p.label),
-            icon: IconComponent || Puzzle,
+            icon: iconByName(p.icon ?? a.manifest?.icon ?? ''),
           };
           if (isRegularUser && p.primary) primaryUserAddonNav.push(item);
           return item;
