@@ -161,6 +161,8 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) vpnLocalLists?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCidrSources?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnCheckQuota?: string;
+  @ApiPropertyOptional({ enum: ['ip-api', 'internetdata'] }) @IsOptional() @IsIn(['ip-api', 'internetdata']) geoProvider?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() internetdataApiKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() scraperProxy?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() groqApiKey?: string;
   // SMTP
@@ -335,6 +337,7 @@ export const REVEALABLE_SECRETS = [
   'vpnCheckApiKey',
   'vpnDetectionApiKey',
   'ip2locationApiKey',
+  'internetdataApiKey',
   'updateWebhookToken',
 ] as const;
 

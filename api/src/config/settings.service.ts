@@ -131,6 +131,10 @@ export const SETTING_DEFS = {
   vpnDetectionApiKey: { def: '', env: undefined, secret: true },
   // IP2Location.io : sans clé, 1 000 requêtes par jour ; une clé gratuite en donne 50 000 par mois.
   ip2locationApiKey: { def: '', env: undefined, secret: true },
+  // Pays des proxies scrapés : `ip-api` (défaut, sans clé) ou `internetdata`, dont les lots demandent la clé d'un forfait
+  // payant.
+  geoProvider: { def: 'ip-api', env: undefined, secret: false },
+  internetdataApiKey: { def: '', env: undefined, secret: true },
   scraperProxy: { def: '', env: 'SCRAPER_PROXY', secret: true },
   groqApiKey: { def: '', env: 'GROQ_API_KEY', secret: true },
   // Clé API de l'API legacy /api/v1 — générée au setup, régénérable depuis le panel.
