@@ -119,6 +119,7 @@ export class UpdateSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsString() vpnRotatePercent?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() vpnShardSize?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() siteName?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(300) siteDescription?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() logoUrl?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() @Transform(({ value }) => value === undefined || value === null ? value : (value === 'true' || value === true)) registrationEnabled?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() defaultLang?: string;
