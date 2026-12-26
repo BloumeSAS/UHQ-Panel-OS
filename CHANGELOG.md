@@ -2,6 +2,14 @@
 
 All notable changes to UHQ Panel OS are listed here (release notes are written in French). Full notes for every version: [GitHub Releases](https://github.com/BloumeSAS/UHQ-Panel-OS/releases) · [online changelog](https://uhq-panel-os-docs.bloume.fr/changelog).
 
+## v2.35.x
+
+### v2.35.0 — Le panel en espagnol
+- Le panel est disponible en espagnol (contribution de @Kartikey22196) ; certaines sections restent en anglais.
+- Un texte non traduit s'affiche en anglais au lieu du français.
+- La recherche globale et la recherche du pool sont traduites.
+- [UHQ Panel OS v2.35.0](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.35.0)
+
 ## v2.34.x
 
 ### v2.34.0 — Service de pays des proxies au choix
