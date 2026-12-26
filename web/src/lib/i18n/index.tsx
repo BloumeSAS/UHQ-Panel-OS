@@ -51,6 +51,9 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     const dict = TRANSLATIONS[lang] ?? TRANSLATIONS[DEFAULT_LANG];
     const addonDict = addonTranslations[lang] ?? {};
     const addonDictDefault = addonTranslations[DEFAULT_LANG] ?? {};
+    // Texte absent d'une autre langue que le français (es, puis de, pt…) : l'anglais passe avant le français.
+    const enDict = lang === DEFAULT_LANG ? {} : TRANSLATIONS.en.t;
+    const addonDictEn = lang === DEFAULT_LANG ? {} : addonTranslations.en ?? {};
 
     return {
       lang,
@@ -59,10 +62,12 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
         setLangState(code);
       },
       languages: Object.values(TRANSLATIONS).map((l) => l.meta),
-      // Ordre de résolution : traductions panel → addon (langue courante) → addon (langue par défaut) → clé brute
+      // Ordre de résolution : panel → addon (langue courante) → anglais (panel, addon) → langue par défaut → clé brute
       t: (key) =>
         dict.t[key] ??
         addonDict[key] ??
+        enDict[key] ??
+        addonDictEn[key] ??
         addonDictDefault[key] ??
         TRANSLATIONS[DEFAULT_LANG].t[key] ??
         key,
