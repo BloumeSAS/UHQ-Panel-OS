@@ -65,7 +65,8 @@ function withEntry(text, entryTitle, bodyPath) {
   const [maj, min] = version.split('.');
   const group = `## v${maj}.${min}.x`;
   const entry = `### ${tag} — ${entryTitle}\n${readFileSync(bodyPath, 'utf8').replace(/\r\n/g, '\n').trim()}\n- [UHQ Panel OS ${tag}](https://github.com/${REPO}/releases/tag/${tag})\n`;
-  if (cl.includes(`${group}\n`)) return cl.replace(new RegExp(`${group.replace(/\./g, '\\.')}\\n+`), () => `${group}\n\n${entry}\n`);
+  const g = cl.indexOf(`${group}\n`);
+  if (g >= 0) return `${cl.slice(0, g)}${group}\n\n${entry}\n${cl.slice(g + group.length).trimStart()}`;
   const at = cl.search(/^## v/m);
   if (at < 0) fail('Changelog sans aucune version : format inattendu.');
   return `${cl.slice(0, at)}${group}\n\n${entry}\n${cl.slice(at)}`;
@@ -215,8 +216,8 @@ if (tryRun('gh', ['release', 'view', tag, '-R', REPO, '--json', 'tagName'])) {
   mutate(`gh release create ${tag}`, () => {
     const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n').trim();
     const bodyFile = join(mkdtempSync(join(tmpdir(), 'uhq-release-')), 'body.md');
-    // « --> » dans le titre couperait le repère lu par le panel (api/src/modules/about/release-notes.ts).
-    writeFileSync(bodyFile, `${read(notesEnPath)}\n\n---\n\n<!-- fr: ${title.replace(/-->/g, '→')} -->\n## 🇫🇷 ${title}\n\n${read(notesPath)}\n`, 'utf8');
+    // Un « > » dans le titre pourrait couper le repère lu par le panel (api/src/modules/about/release-notes.ts).
+    writeFileSync(bodyFile, `${read(notesEnPath)}\n\n---\n\n<!-- fr: ${title.replaceAll('>', '›')} -->\n## 🇫🇷 ${title}\n\n${read(notesPath)}\n`, 'utf8');
     run('gh', ['release', 'create', tag, '-R', REPO, '--verify-tag', '--latest', '--title', `${tag} — ${titleEn}`, '--notes-file', bodyFile]);
   });
   ok('release publiée');
