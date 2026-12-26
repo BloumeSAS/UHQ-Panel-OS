@@ -16,7 +16,9 @@ import { startSocksServer } from './socks-server';
 import { fetchVpnGate, pickVpnGate } from './vpngate';
 import { splitSourceUrls } from './source-url';
 import { vpnUrlOf } from './identity';
-import { capVpn, compactProxyTable, countVpn, normalizeVpnUrls, purgeDeadVpn } from './stock';
+import { capVpn, compactProxyTable, countVpn, deleteDuplicateVpn, normalizeVpnUrls, purgeDeadVpn } from './stock';
+import { EXIT_SERVICES, ExitInfo, ExitService, parseExit, responseComplete, rotationCount } from './exit-probe';
+import { SeenConfigs } from './seen';
 
 export { vpnUrlOf };
 
@@ -192,12 +194,12 @@ const PROBE_EXTRA = 4;
 /** Processus sing-box partagés démarrés en même temps au plus. */
 const MAX_SHARD_STARTS = 3;
 /** Essais de connexion (sondes) simultanés, tous processus confondus : un serveur mort ne coûte qu'une place pendant PROBE_START_MS. */
-const PROBE_CONCURRENCY = 150;
+const PROBE_CONCURRENCY = 300;
 const PROBE_START_MS = 8000;
 /** Essais de démarrage d'un processus partagé quand un port local est pris. */
 const PORT_ATTEMPTS = 10;
 /** Tunnels en cours d'essai au plus (au moins MAX_SHARD_STARTS processus pleins, sinon les gros processus démarrent un par un). */
-const MAX_STARTING = 600;
+const MAX_STARTING = 900;
 /** Santé : chaque tunnel actif est revérifié toutes les HEALTH_EVERY_MS, HEALTH_CONCURRENCY à la fois, sans bloquer les démarrages. */
 const HEALTH_EVERY_MS = 120_000;
 const HEALTH_CONCURRENCY = 50;
@@ -205,6 +207,14 @@ const HEALTH_CONCURRENCY = 50;
 const HEALTH_CONCURRENCY_MAX = 300;
 /** Un doublon d'IP de sortie est réessayé après ce délai (l'IP d'un serveur peut changer), ou dès que le tunnel gardé tombe. */
 const DUP_RETRY_MS = 2 * 3600_000;
+/** Doublons gardés en secours par IP de sortie (remplacent le tunnel actif s'il tombe) ; les autres sont supprimés du stock. */
+const SPARES_PER_EXIT = 1;
+/** Configurations écartées : pas reprises d'une source avant ce délai (heures). */
+const DUP_FORGET_HOURS = 72;
+const DEAD_FORGET_HOURS = 48;
+/** Stock épuisé (tout a été essayé) : synchronisation anticipée des sources, espacée davantage quand elles n'ont rien de neuf. */
+const REFILL_EVERY_MS = 5 * 60_000;
+const REFILL_IDLE_MS = 30 * 60_000;
 /** Ancien processus gardé après regroupement, le temps que les connexions en cours se terminent. */
 const DRAIN_MS = 60_000;
 /** Échecs consécutifs inexpliqués d'un processus partagé avant de revenir (temporairement) à un processus par tunnel. */
@@ -236,73 +246,69 @@ function dropSocket(s: net.Socket) {
   else s.resetAndDestroy();
 }
 
-/** Sonde l'IP de sortie à travers un SOCKS5 local : renvoie code pays + IP + latence. */
-function probeThroughSocks(port: number, timeoutMs = 15000): Promise<{ country: string; ip: string; ms: number }> {
+/** Demande à UN service l'IP de sortie vue à travers un SOCKS5 local. */
+function askExit(port: number, service: ExitService, timeoutMs: number): Promise<ExitInfo> {
   return new Promise((resolve, reject) => {
-    const t0 = Date.now();
     const s = net.connect({ host: '127.0.0.1', port });
-    const timer = setTimeout(() => {
-      dropSocket(s);
-      reject(new Error('timeout'));
-    }, timeoutMs);
-    const fail = (e: Error) => {
+    let settled = false;
+    const end = (e: Error | null, info?: ExitInfo) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
       dropSocket(s);
-      reject(e);
+      if (info) resolve(info);
+      else reject(e);
     };
+    const timer = setTimeout(() => end(new Error('timeout')), timeoutMs);
     let stage = 0;
     let buf = Buffer.alloc(0);
-    // Réponse validée : une vraie IP + un code pays. Un serveur qui renvoie une page HTML (« 400 Bad Request », portail…) intercepte le
-    // trafic au lieu de le relayer : ce n'est PAS un VPN utilisable (avant : marqué actif avec « <html> » comme IP de sortie).
-    const finish = (cc: string | undefined, ip: string) => {
-      clearTimeout(timer);
-      dropSocket(s);
-      const addr = ip.trim();
-      const country = (cc || '').trim().toUpperCase();
-      if (!net.isIP(addr) || !/^[A-Z]{2}$/.test(country)) return reject(new Error('réponse invalide (trafic intercepté)'));
-      resolve({ country, ip: addr, ms: Date.now() - t0 });
+    // Un serveur qui renvoie une page HTML (« 400 Bad Request », portail…) intercepte le trafic au lieu de le relayer : pas un VPN utilisable.
+    const finish = () => {
+      const info = parseExit(service, buf.toString('utf8'));
+      end(info ? null : new Error('réponse invalide (trafic intercepté)'), info ?? undefined);
     };
-    s.on('error', fail);
+    s.on('error', (e) => end(e));
     s.on('connect', () => s.write(Buffer.from([5, 1, 0])));
     s.on('data', (d) => {
+      if (settled) return;
       buf = Buffer.concat([buf, d]);
       if (stage === 0 && buf.length >= 2) {
-        if (buf[1] !== 0) return fail(new Error('socks refused'));
+        if (buf[1] !== 0) return end(new Error('socks refused'));
         buf = buf.subarray(2);
         stage = 1;
-        const host = Buffer.from('ip-api.com');
+        const host = Buffer.from(service.host);
         s.write(Buffer.concat([Buffer.from([5, 1, 0, 3, host.length]), host, Buffer.from([0, 80])]));
       }
       if (stage === 1 && buf.length >= 10) {
-        if (buf[1] !== 0) return fail(new Error(`socks connect failed (${buf[1]})`));
+        if (buf[1] !== 0) return end(new Error(`socks connect failed (${buf[1]})`));
         buf = Buffer.alloc(0);
         stage = 2;
-        s.write('GET /line?fields=countryCode,query HTTP/1.1\r\nHost: ip-api.com\r\nConnection: close\r\n\r\n');
+        s.write(`GET ${service.path} HTTP/1.1\r\nHost: ${service.host}\r\nConnection: close\r\n\r\n`);
       } else if (stage === 2) {
-        const txt = buf.toString('utf8');
-        const body = txt.split('\r\n\r\n')[1];
-        if (body !== undefined && /\n/.test(body.trim() ? body : '') ) {
-          const [cc, ip] = body.trim().split(/\r?\n/);
-          if (ip) {
-            clearTimeout(timer);
-            dropSocket(s);
-            return finish(cc, ip);
-          }
-        }
+        if (buf.length > 65_536 || responseComplete(buf.toString('utf8'))) finish(); // sinon : à la fermeture
       }
     });
-    s.on('close', () => {
-      if (stage === 2) {
-        const body = buf.toString('utf8').split('\r\n\r\n')[1]?.trim() ?? '';
-        const [cc, ip] = body.split(/\r?\n/);
-        if (ip) {
-          clearTimeout(timer);
-          return finish(cc, ip);
-        }
-      }
-      fail(new Error('no answer'));
-    });
+    s.on('close', () => (stage === 2 && buf.length > 0 ? finish() : end(new Error('no answer'))));
   });
+}
+
+/**
+ * IP de sortie, pays et latence à travers un SOCKS5 local. Un service qui refuse (quota partagé avec les autres utilisateurs du VPN)
+ * ne condamne pas le tunnel : le second est interrogé. `patient` : même après un silence complet (tunnel déjà connu vivant).
+ */
+async function probeThroughSocks(port: number, timeoutMs = 15000, patient = false): Promise<ExitInfo & { ms: number }> {
+  let failure: Error | undefined;
+  for (const service of EXIT_SERVICES) {
+    const t0 = Date.now();
+    try {
+      const info = await askExit(port, service, timeoutMs);
+      return { ...info, ms: Date.now() - t0 };
+    } catch (e) {
+      failure = e as Error;
+      if (failure.message === 'timeout' && !patient) break;
+    }
+  }
+  throw failure;
 }
 
 /**
@@ -348,6 +354,16 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private batch = { total: 0, ok: 0, duplicates: 0, failed: 0, endedAt: 0 };
   private caps: { at: number; value: Record<string, any> } | null = null;
   private readonly dir = path.join(process.env.DATA_DIR || os.tmpdir(), 'vpn');
+  /** Configurations mortes ou en double déjà supprimées : jamais reprises tout de suite d'une source. */
+  private readonly seen = new SeenConfigs();
+  private readonly seenFile = path.join(this.dir, 'seen.bin');
+  /** Doublons à supprimer du stock au prochain passage de la file. */
+  private readonly surplus = new Set<string>();
+  /** Stock presque plein : pas de secours, la place va aux serveurs jamais essayés. */
+  private stockTight = false;
+  private syncing: Promise<{ added: number; removed: number }> | null = null;
+  private lastSyncAt = 0;
+  private lastSyncAdded = 0;
 
   constructor(private readonly prisma: PrismaService, private readonly settings: SettingsService) {}
 
@@ -360,7 +376,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     // Premier passage après le démarrage (base prête) : nettoyage du stock, puis supervision toutes les 15 s ; sources toutes les 30 min.
     setTimeout(
       () =>
-        void this.maintainStock()
+        void this.seen
+          .load(this.seenFile)
+          .then(() => this.maintainStock())
           .then(() => this.fixProtocols())
           .finally(() => {
             this.stockReady = true;
@@ -384,6 +402,11 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     await Promise.all([...this.tunnels.keys()].map((id) => this.stop(id)));
     for (const sh of [...this.shards.values(), ...this.draining]) this.killShard(sh);
     await this.flushMarks();
+    await this.saveSeen();
+  }
+
+  private saveSeen(): Promise<void> {
+    return this.seen.save(this.seenFile).catch((e) => this.logger.warn(`Mémoire des VPN écartés non enregistrée : ${(e as Error).message}`));
   }
 
   // ───────────────────────────── Stock ─────────────────────────────
@@ -405,9 +428,22 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
       let removed = 0;
       // Morts : seulement si au moins un tunnel répond (réseau du serveur en panne = tout échoue, rien ne doit disparaître).
       const live = [...this.tunnels.values()].filter((t) => t.state === 'up' || t.state === 'starting');
-      if (live.some((t) => t.state === 'up')) removed += await purgeDeadVpn(this.prisma, live.map((t) => t.id));
+      if (live.some((t) => t.state === 'up')) {
+        const dead = await purgeDeadVpn(this.prisma, live.map((t) => t.id), this.stockTight ? 2 : 3); // stock presque plein : un 3e essai ne sauve presque personne
+        for (const url of dead) this.seen.add(url, DEAD_FORGET_HOURS);
+        removed += dead.length;
+      }
+      // Stock presque plein : les secours laissent leur place (seuil de retour plus bas, pour ne pas osciller).
+      const cap = this.storedCap();
+      const stored = cap > 0 ? await countVpn(this.prisma) : 0;
+      this.stockTight = cap > 0 && stored >= cap * (this.stockTight ? 0.6 : 0.9);
+      if (this.stockTight) {
+        for (const t of this.tunnels.values()) if (t.dupIp && t.state === 'down') this.surplus.add(t.id);
+        await this.dropSurplus();
+      }
       removed += await capVpn(this.prisma, this.storedCap(), [...this.urgent]);
       removed += await normalizeVpnUrls(this.prisma);
+      await this.saveSeen();
       if (removed === 0) return;
       if (removed >= COMPACT_TABLE_AFTER) await compactProxyTable(this.prisma).catch((e) => this.logger.warn(`Compactage de la table : ${(e as Error).message}`));
       this.logger.log(`Stock VPN nettoyé : ${removed} configuration(s) morte(s), en double ou en surplus supprimée(s), ${await countVpn(this.prisma)} conservée(s).`);
@@ -670,7 +706,27 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Ajoute les nouveaux meilleurs serveurs de chaque source et retire ceux de la source qui ne répondent plus. */
-  async syncSources(): Promise<{ added: number; removed: number }> {
+  syncSources(): Promise<{ added: number; removed: number }> {
+    // Une seule à la fois (minuterie, bouton du panel, stock épuisé).
+    this.syncing ??= this.runSync().finally(() => {
+      this.syncing = null;
+    });
+    return this.syncing;
+  }
+
+  /** Tout le stock a été essayé et il reste des tunnels libres : on va chercher de nouveaux serveurs sans attendre la minuterie. */
+  private refill() {
+    if (this.syncing || Date.now() - this.lastSyncAt < (this.lastSyncAdded > 0 ? REFILL_EVERY_MS : REFILL_IDLE_MS)) return;
+    this.lastSyncAt = Date.now();
+    void this.maintainStock()
+      .then(() => this.syncSources())
+      .then((r) => r.added > 0 && this.soon(200))
+      .catch((e) => this.logger.warn(`Sources VPN : ${(e as Error).message}`));
+  }
+
+  private async runSync(): Promise<{ added: number; removed: number }> {
+    this.lastSyncAt = Date.now();
+    this.lastSyncAdded = 0;
     let added = 0;
     let removed = 0;
     const sources = this.getSources().filter((s) => s.enabled);
@@ -686,6 +742,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           // 1) retire les VPN essayés et morts ; 2) comble jusqu'au plafond avec un tirage au hasard dans la liste (jamais les mêmes premiers) ;
           // 3) les VPN encore publiés et vivants voient leur durée de vie repartir (cf. importConfigs).
           const dead = new Set(mine.filter((r) => !r.isWorking && r.failCount >= 3).map((r) => r.id));
+          for (const row of mine) if (dead.has(row.id)) this.seen.add(row.url, DEAD_FORGET_HOURS);
           removed += await this.deleteRows([...dead]);
           const cap = this.storedCap();
           const room = cap === 0 ? Number.MAX_SAFE_INTEGER : Math.max(0, cap - (await countVpn(this.prisma)));
@@ -699,7 +756,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           const unknown: ParsedVpn[] = [];
           for (let i = 0; i < all.length; i++) {
             if (i % 2000 === 1999) await new Promise((r) => setImmediate(r)); // grosses listes : laisse passer les requêtes du panel
-            (alive.has(vpnUrlOf(all[i])) ? stillListed : unknown).push(all[i]);
+            const key = vpnUrlOf(all[i]);
+            if (alive.has(key)) stillListed.push(all[i]);
+            else if (!this.seen.has(key)) unknown.push(all[i]); // déjà essayé récemment, mort ou en double : pas repris
           }
           // Marge sur la place restante : une partie du tirage existe déjà via une autre source.
           const fresh = shuffled(unknown).slice(0, Math.max(0, Math.min(target - alive.size, room * 2)));
@@ -720,6 +779,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
         this.logger.warn(`Source VPN ${src.id} : ${(e as Error).message}`);
       }
     }
+    this.lastSyncAdded = added;
     if (added || removed) this.logger.log(`Sources VPN synchronisées : +${added} / -${removed}`);
     return { added, removed };
   }
@@ -819,9 +879,11 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const kinds = [...(caps.openvpn ? ['openvpn'] : []), ...(caps.singbox ? ['link', 'wireguard'] : [])];
 
     // Rotation : on libère de la place pour les VPN qui n'ont pas servi depuis longtemps.
-    if (rotateMs > 0 && max > 0 && Date.now() - this.lastRotateAt >= rotateMs) {
+    // Part calculée sur les tunnels ACTIFS, et seulement au plafond : calculée sur le maximum (34 % de 50 000), elle arrêtait TOUS les
+    // tunnels toutes les 10 minutes alors que des milliers de places étaient libres — le nombre d'actifs ne dépassait jamais ~2 500.
+    const wanted = rotationCount(active().filter((t) => t.state === 'up').length, max, rotatePct);
+    if (rotateMs > 0 && wanted > 0 && Date.now() - this.lastRotateAt >= rotateMs) {
       this.lastRotateAt = Date.now();
-      const wanted = Math.ceil((max * rotatePct) / 100);
       const waiting = (await this.candidates(wanted, kinds, this.forgetRetryable())).length;
       if (waiting > 0) {
         const oldest = active()
@@ -875,6 +937,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     for (const t of active()) if (t.ip) used.set(t.ip, (used.get(t.ip) ?? 0) + 1);
     // Plus de candidats que nécessaire : de quoi varier les serveurs.
     const rows = rest === 0 ? [] : await this.candidates(Math.min(rest * 3, rest + 2000), kinds, [...this.forgetRetryable(), ...first.map((r) => r.id)], full ? [1, 2] : undefined);
+    // Plus assez de serveurs connus vivants ou jamais essayés pour les places libres : sources relues en avance.
+    if (!full && rest > 0 && rows.filter((x) => x.tier <= 1).length < rest) this.refill();
     // Diversité : à priorité égale, d'abord les serveurs qu'on n'utilise pas encore (une liste publique répète la même adresse des centaines de fois).
     const others = rows
       .map((r, order) => {
@@ -986,6 +1050,10 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private mark(id: string, working: boolean, ms?: number, country?: string | null) {
     this.settle(id, working ? 'ok' : 'failed');
     this.marks.set(id, { ok: working, ms: ms ?? null, country: working ? country || null : null });
+    this.scheduleFlush();
+  }
+
+  private scheduleFlush() {
     if (this.markTimer) return;
     this.markTimer = setTimeout(() => void this.flushMarks(), 1000);
     this.markTimer.unref();
@@ -999,6 +1067,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private async writeMarks(): Promise<void> {
     if (this.markTimer) clearTimeout(this.markTimer);
     this.markTimer = undefined;
+    await this.dropSurplus().catch((e) => this.logger.warn(`Doublons VPN non supprimés : ${(e as Error).message}`));
     const all = [...this.marks];
     this.marks.clear();
     for (let i = 0; i < all.length; i += 1000) {
@@ -1062,17 +1131,34 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     t.nextTryAt = Date.now() + DUP_RETRY_MS;
     this.settle(t.id, 'duplicates');
     await this.stop(t.id, true);
+    let spares = 0;
+    for (const x of this.tunnels.values()) if (x !== t && x.dupIp === ip && x.state === 'down' && !this.surplus.has(x.id)) spares += 1;
+    // Vivant dans tous les cas (un fichier personnel en double n'est pas supprimé).
     this.mark(t.id, true, ms, country);
+    if (this.stockTight || spares >= SPARES_PER_EXIT) this.surplus.add(t.id);
+  }
+
+  /** Doublons au-delà des secours : supprimés du stock (ils y prenaient la place de serveurs jamais essayés) et retenus. */
+  private async dropSurplus(): Promise<void> {
+    const ids = [...this.surplus];
+    this.surplus.clear();
+    if (ids.length === 0) return;
+    for (const { id, url } of await deleteDuplicateVpn(this.prisma, ids)) {
+      this.seen.add(url, DUP_FORGET_HOURS);
+      this.tunnels.delete(id);
+    }
   }
 
   private async health(t: Tunnel) {
     t.lastCheck = Date.now();
     if (!t.port) return;
     try {
-      const r = await probeThroughSocks(t.port);
+      const r = await probeThroughSocks(t.port, 15_000, true);
+      t.fails = 0; // seuls des échecs CONSÉCUTIFS condamnent un tunnel (cumulés, trois incidents en plusieurs jours suffisaient)
       // L'IP de sortie a changé pour une IP déjà servie par un autre tunnel.
-      if (r.ip !== t.exitIp && this.isDuplicate(t, r.ip)) return await this.retireDuplicate(t, r.ip, r.ms, r.country);
-      t.exitIp = r.ip;
+      const known = t.exitIp && net.isIP(r.ip) !== net.isIP(t.exitIp) ? t.exitIp : r.ip; // second avis en IPv6 : même sortie, autre famille
+      if (known !== t.exitIp && this.isDuplicate(t, known)) return await this.retireDuplicate(t, known, r.ms, r.country);
+      t.exitIp = known;
       t.latencyMs = r.ms;
       this.mark(t.id, true, r.ms, r.country);
     } catch (e) {
@@ -1333,6 +1419,8 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
 
   /** Lance un processus sing-box portant ces tunnels et attend l'ouverture de tous les ports. `log` reçoit sa sortie. */
   private async bootShard(tunnels: Tunnel[], log: string[]): Promise<{ sh: Shard; ports: number[] }> {
+    // Copie prise tout de suite : un tunnel arrêté pendant l'attente des ports perd sa configuration, et tout le lot échouait.
+    const specs = tunnels.map((t) => ({ id: t.id, kind: t.kind, config: t.config }));
     const id = crypto.randomUUID();
     const file = path.join(this.dir, `shard-${id}.json`);
     let proc: ChildProcess | undefined;
@@ -1340,7 +1428,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     const release = () => ports.forEach((p) => this.reservedPorts.delete(p));
     try {
       ports = await this.freePorts(tunnels.length);
-      const items = tunnels.map((t, i) => ({ id: t.id, kind: t.kind, config: t.config, port: ports[i] }));
+      const items = specs.map((t, i) => ({ ...t, port: ports[i] }));
       fs.writeFileSync(file, JSON.stringify(singBoxShardConfig(items)), { mode: 0o600 });
       // Go : ramasse-miettes plus agressif et plafond souple de mémoire proportionnel au nombre de tunnels.
       const memMiB = 48 + tunnels.length * 6;
