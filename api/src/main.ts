@@ -7,8 +7,11 @@ import { WsAdapter } from '@nestjs/platform-ws';
 import helmet from 'helmet';
 import { randomBytes } from 'crypto';
 import { json, urlencoded } from 'express';
-import { join } from 'path';
-import { closeSync, fstatSync, openSync, readFileSync } from 'fs';
+import { basename, join } from 'path';
+import { isPublicPath, renderIndex, robotsTxt, sitemapXml } from './common/utils/site-html';
+import { compressedAssets } from './common/utils/static-assets';
+import { panelBaseUrl } from './common/utils/panel-url';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync } from 'fs';
 import { AppModule, resolveWebDist } from './app.module';
 import { ProxyServerService } from './modules/proxy-engine/proxy-server.service';
 import { BundledAddonsService } from './modules/addons/bundled-addons.service';
@@ -257,18 +260,43 @@ async function bootstrap() {
       if (fd !== null) closeSync(fd);
     }
   };
+  const site = app.get(SettingsService);
+  app.use(compressedAssets(resolveWebDist()));
+  // Référencement : robots.txt et plan du site (sinon la page du panel était renvoyée à leur place).
+  app.use((req: any, res: any, next: any) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    const base = panelBaseUrl(site);
+    if (req.path === '/robots.txt') return res.type('text/plain').setHeader('Cache-Control', 'public, max-age=3600').send(robotsTxt(base));
+    if (req.path === '/sitemap.xml') {
+      if (!base) return res.status(404).type('text/plain').send('Not found');
+      return res.type('application/xml').setHeader('Cache-Control', 'public, max-age=3600').send(sitemapXml(base, site.getBool('statusPageEnabled') ? ['/', '/status'] : ['/']));
+    }
+    next();
+  });
   app.use((req: any, res: any, next: any) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     const path: string = req.path;
     if (/^\/(api|docs|static|addon-proxy|health)(\/|$)/.test(path)) return next();
+    // Fichier versionné absent (ancienne version encore ouverte) : vrai 404, jamais la page du panel à la place d'un script.
+    if (path.startsWith('/assets/') && !existsSync(join(resolveWebDist(), 'assets', basename(path)))) return res.status(404).type('text/plain').send('Not found');
     if (/\.[a-z0-9]+$/i.test(path)) return next(); // vrai fichier → ServeStatic
-    if (!String(req.headers.accept ?? '').includes('text/html')) return next();
+    // « */* » ou rien : moteurs de recherche, aperçus de lien et assistants IA, qui doivent aussi lire le titre et la description.
+    if (!/text\/html|\*\/\*|^$/.test(String(req.headers.accept ?? ''))) return next();
     const html = readIndex();
     if (!html) return next();
     const nonce = res.locals.cspNonce as string;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-cache');
-    res.send(html.replace(/<head>/i, `<head><meta name="csp-nonce" content="${nonce}">`));
+    if (!isPublicPath(path)) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.send(
+      renderIndex(html, path, nonce, {
+        name: site.get('siteName'),
+        description: site.get('siteDescription'),
+        lang: site.get('defaultLang'),
+        logoUrl: site.get('logoUrl'),
+        baseUrl: panelBaseUrl(site),
+      }),
+    );
   });
 
   // Body-parser par défaut de Nest = 100kb → "entity too large" dès qu'on
