@@ -14,7 +14,7 @@ import { isPrivateIp } from '../../common/utils/ip-range';
 import * as dns from 'dns/promises';
 import { startSocksServer } from './socks-server';
 import { fetchVpnGate, pickVpnGate } from './vpngate';
-import { splitSourceUrls } from './source-url';
+import { MAX_SOURCES, sourceKey, splitSourceUrls, upsertSource } from './source-url';
 import { vpnUrlOf } from './identity';
 import { capVpn, compactProxyTable, countVpn, deleteDuplicateVpn, normalizeVpnUrls, purgeDeadVpn } from './stock';
 import { EXIT_SERVICES, ExitInfo, ExitService, parseExit, responseComplete, rotationCount } from './exit-probe';
@@ -96,6 +96,17 @@ export interface VpnSource {
   max?: number;
   /** Durée de vie en jours (0 / absent = jamais) : un VPN est retiré N jours après la dernière fois où la source l'a publié. */
   expiresDays?: number;
+}
+
+/** Dernier passage d'une source (en mémoire), affiché dans la fenêtre VPN. */
+export interface SourceRun {
+  at: number;
+  /** Configurations lisibles publiées par la source. */
+  found?: number;
+  added?: number;
+  /** Stock plein : rien n'a été repris. */
+  full?: boolean;
+  error?: string;
 }
 
 /** Ce qu'un import a donné : ajoutés, déjà présents (copies exactes), illisibles. */
@@ -364,6 +375,7 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
   private syncing: Promise<{ added: number; removed: number }> | null = null;
   private lastSyncAt = 0;
   private lastSyncAdded = 0;
+  private readonly sourceRuns = new Map<string, SourceRun>();
 
   constructor(private readonly prisma: PrismaService, private readonly settings: SettingsService) {}
 
@@ -652,9 +664,30 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     return { total: parsed.length, byKind, sample: parsed.slice(0, 5).map((p) => `${protocolLabel(p.kind, p.config)} ${p.host}:${p.port}`) };
   }
 
-  async syncOneUrl(url: string, max: number, pool: string | null, sourceId?: string, expiresDays?: number): Promise<ImportResult> {
-    const items = shuffled(parseSubscription(await fetchSourceText(url))).slice(0, max > 0 ? max : undefined);
-    return this.importConfigs(items, { pool, provider: 'VPN', sourceId, expiresDays, urgent: true });
+  /** Import d'une adresse depuis le panel. La source automatique n'est enregistrée qu'une fois la liste lue (une adresse illisible n'est pas gardée). */
+  async importUrl(url: string, o: { max: number; pool: string | null; keepUpdated?: boolean; expiresDays?: number }): Promise<ImportResult & { found: number }> {
+    const all = parseSubscription(await fetchSourceText(url));
+    if (all.length === 0) throw new Error('aucune configuration reconnue à cette adresse');
+    const sourceId = o.keepUpdated
+      ? await this.saveSource({ id: `url-${Date.now().toString(36)}`, provider: 'url', url, max: o.max, countries: [], perCountry: 0, pool: o.pool ?? '', enabled: true, expiresDays: o.expiresDays })
+      : undefined;
+    const items = shuffled(all).slice(0, o.max > 0 ? o.max : undefined);
+    const r = await this.importConfigs(items, { pool: o.pool, provider: 'VPN', sourceId, expiresDays: o.expiresDays, urgent: true });
+    if (sourceId) this.sourceRuns.set(sourceId, { at: Date.now(), found: all.length, added: r.imported });
+    return { found: all.length, ...r };
+  }
+
+  /** Enregistre une source (ou met à jour la même déjà enregistrée) et rend son identifiant. */
+  async saveSource(source: VpnSource): Promise<string> {
+    const r = upsertSource(this.getSources(), source);
+    if (!r) throw new Error(`${MAX_SOURCES} sources automatiques au maximum : retirez-en une d'abord`);
+    await this.setSources(r.list);
+    return r.id;
+  }
+
+  /** Sources avec le résultat de leur dernier passage. */
+  sourcesWithRuns() {
+    return this.getSources().map((s) => ({ ...s, last: this.sourceRuns.get(s.id) ?? null }));
   }
 
   async importText(text: string, opts: { pool?: string | null; country?: string; expiresDays?: number; files?: string[] }) {
@@ -685,12 +718,12 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
     // Une même liste ajoutée plusieurs fois (même adresse, même catégorie) ne doit être synchronisée qu'une fois.
     const seen = new Set<string>();
     const unique = list.filter((s) => {
-      const key = s.provider === 'url' ? `url|${String(s.url ?? '').trim()}|${s.pool ?? ''}` : `gate|${[...(s.countries ?? [])].sort().join(',')}|${s.pool ?? ''}`;
+      const key = sourceKey(s);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-    const clean = unique.slice(0, 20).map((s) => ({
+    const clean = unique.slice(0, MAX_SOURCES).map((s) => ({
       id: String(s.id || crypto.randomUUID()).slice(0, 40),
       provider: (s.provider === 'url' ? 'url' : 'vpngate') as 'vpngate' | 'url',
       url: s.provider === 'url' ? String(s.url ?? '').slice(0, 2000) : undefined,
@@ -748,7 +781,10 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           const room = cap === 0 ? Number.MAX_SAFE_INTEGER : Math.max(0, cap - (await countVpn(this.prisma)));
           const expiring = Number(src.expiresDays) > 0;
           // Stock plein et rien à prolonger : la liste (parfois des centaines de milliers d'entrées) n'est même pas téléchargée.
-          if (room === 0 && !expiring) continue;
+          if (room === 0 && !expiring) {
+            this.sourceRuns.set(src.id, { ...this.sourceRuns.get(src.id), at: Date.now(), added: 0, full: true, error: undefined });
+            continue;
+          }
           const all = parseSubscription(await fetchSourceText(String(src.url)));
           const target = (src.max ?? 20) > 0 ? (src.max ?? 20) : Number.MAX_SAFE_INTEGER;
           const alive = new Set(mine.filter((r) => !dead.has(r.id)).map((r) => r.url));
@@ -763,7 +799,9 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           // Marge sur la place restante : une partie du tirage existe déjà via une autre source.
           const fresh = shuffled(unknown).slice(0, Math.max(0, Math.min(target - alive.size, room * 2)));
           items = expiring ? [...stillListed, ...fresh] : fresh;
-          added += (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays, fillOnly: true })).imported;
+          const got = (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays, fillOnly: true })).imported;
+          added += got;
+          this.sourceRuns.set(src.id, all.length ? { at: Date.now(), found: all.length, added: got, full: room === 0 } : { at: Date.now(), error: 'aucune configuration reconnue' });
           continue;
         } else {
           provider = 'VPNGate';
@@ -771,11 +809,14 @@ export class VpnService implements OnModuleInit, OnModuleDestroy {
           items = pickVpnGate(gate, src.countries, src.perCountry).map((s) => ({ kind: 'openvpn' as const, config: s.config, host: s.ip, port: s.port, country: s.countryCode }));
         }
         // VPNGate : liste courte et renouvelée souvent — toujours acceptée (le surplus le plus ancien est retiré juste après).
-        added += (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays })).imported;
+        const got = (await this.importConfigs(items, { pool: src.pool || null, provider, sourceId: src.id, expiresDays: src.expiresDays })).imported;
+        added += got;
+        this.sourceRuns.set(src.id, { at: Date.now(), found: items.length, added: got });
         const keep = new Set(items.map((i) => vpnUrlOf(i)));
         const mine = await this.prisma.backendProxy.findMany({ where: { tags: `vpnsrc:${src.id}` }, select: { id: true, url: true, isWorking: true } });
         removed += await this.deleteRows(mine.filter((row) => !keep.has(row.url) && !row.isWorking).map((row) => row.id));
       } catch (e) {
+        this.sourceRuns.set(src.id, { at: Date.now(), error: (e as Error).message.slice(0, 200) });
         this.logger.warn(`Source VPN ${src.id} : ${(e as Error).message}`);
       }
     }
