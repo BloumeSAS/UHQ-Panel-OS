@@ -169,6 +169,8 @@ export const launchEn: Record<string, string> = {
   'settings.statusPageMessage': 'Status page message',
   'settings.statusPageMessageHint': 'Optional: maintenance notice, ongoing incident… (500 characters max).',
 
+  'settings.siteDescription': 'Site description (SEO)',
+  'settings.siteDescriptionHint': 'Shown by Google and in shared link previews (300 characters max). Empty = default sentence. Also fill in the public URL below to enable the sitemap.',
   'settings.panelUrl': 'Public panel URL',
   'settings.panelUrlHint': 'Used in e-mail links (password reset, invitations). Empty = https://<public proxy host>. Set it if your panel and your proxy do not share the same domain.',
   'diag.panelUrl.t': 'Panel URL (e-mail links)',
