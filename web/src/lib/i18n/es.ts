@@ -1,17 +1,16 @@
 import { Language } from './translations';
-import { tourEn } from './tour-en';
-import { launchEn } from './launch-en';
-import { updateEn } from './update-en';
-import { featEn } from './feat-en';
+import { tourEs } from './tour-es';
+import { launchEs } from './launch-es';
+import { updateEs } from './update-es';
+import { featEs } from './feat-es';
 
 const es: Language = {
   meta: { code: 'es', name: 'Spanish', nativeName: 'Español', flag: '🇪🇸' },
   t: {
-    // These four are not translated yet: English instead of the default language (French).
-    ...tourEn,
-    ...launchEn,
-    ...updateEn,
-    ...featEn,
+    ...tourEs,
+    ...launchEs,
+    ...updateEs,
+    ...featEs,
     'app.loading': 'Cargando…',
     'common.save': 'Guardar',
     'common.cancel': 'Cancelar',

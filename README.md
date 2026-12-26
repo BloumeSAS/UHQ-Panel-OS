@@ -43,7 +43,7 @@ It is built and maintained by [Bloume SAS](https://bloume.fr), sponsored by [UHQ
 | **Security** | 2FA, IP bans with automatic bans and an allow-list, anti-VPN, rate limits, audit log |
 | **Operations** | Backups (local / S3), restore from `/setup`, diagnostics, alerts (Discord, Slack, e-mail), one-click updates |
 | **Onboarding** | Setup wizard, installation token, guided tour, demo data, public status page |
-| **i18n** | French and English, for the panel and the API; Spanish for most of the panel |
+| **i18n** | French and English, for the panel and the API; Spanish for the panel |
 
 ## How it compares
 
