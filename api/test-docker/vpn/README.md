@@ -9,6 +9,8 @@ Image jetable avec sing-box : `docker build -t uhqtest-singbox api/test-docker/v
    (`SHARD=1` = ancien comportement ; `MAXT`, `ROTATE`, `SOAK`, `KILL=1` pour la rotation et la reprise après arrêt d'un processus).
    Même commande avec `node /t/import.cjs` : un import à la main pendant que 5 000 liens morts sont en file (délai avant connexion,
    doublons, plafond atteint). Variables `LIVE`, `BACKLOG`, `SHARD`.
+   `node /t/pool.cjs` (ajouter `--add-host www.cloudflare.com:127.0.0.1`) : IP de sortie servies en même temps quand la source est pleine de
+   doublons (`CAP`) ou quand des milliers de VPN attendent pendant la rotation (`CAP=0 COPIES=2 BACKLOG=1500`).
 2. **Panel complet** : `docker build -t uhqtest-panel .`, réseau + `postgres:16-alpine` + `farm.cjs` (faux VPN) + le panel (`SETUP_TOKEN=off`), puis
    `python e2e.py <ip de la ferme> 500` (installation, import, attente des tunnels, création d'un compte proxy) et des `curl -x` via le port proxy.
 Pour ces `curl -x`, lancer la ferme avec `--add-host fake.internet:127.0.0.1` et viser `http://fake.internet/echo` ou `/line`, et vérifier le
