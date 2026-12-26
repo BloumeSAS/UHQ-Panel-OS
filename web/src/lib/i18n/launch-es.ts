@@ -169,6 +169,8 @@ export const launchEs: Record<string, string> = {
   'settings.statusPageMessage': 'Mensaje de la página de estado',
   'settings.statusPageMessageHint': 'Opcional: aviso de mantenimiento, incidencia en curso… (500 caracteres como máximo).',
 
+  'settings.siteDescription': 'Descripción del sitio (SEO)',
+  'settings.siteDescriptionHint': 'La muestran Google y las vistas previas de enlaces (300 caracteres como máximo). Vacío = frase predeterminada. Indica también la URL pública de abajo para activar el mapa del sitio.',
   'settings.panelUrl': 'URL pública del panel',
   'settings.panelUrlHint': 'Se usa en los enlaces de los correos (restablecer la contraseña, invitaciones). Vacío = https://<host público del proxy>. Indícala si el panel y el proxy no comparten el mismo dominio.',
   'diag.panelUrl.t': 'URL del panel (enlaces de los correos)',
