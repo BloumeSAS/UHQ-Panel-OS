@@ -169,6 +169,8 @@ export const launchFr: Record<string, string> = {
   'settings.statusPageMessage': 'Message sur la page d’état',
   'settings.statusPageMessageHint': 'Optionnel : annonce de maintenance, incident en cours… (500 caractères max).',
 
+  'settings.siteDescription': 'Description du site (référencement)',
+  'settings.siteDescriptionHint': 'Affichée par Google et dans l’aperçu des liens partagés (300 caractères max). Vide = phrase par défaut. Renseignez aussi l’URL publique ci-dessous pour activer le plan du site.',
   'settings.panelUrl': 'URL publique du panel',
   'settings.panelUrlHint': 'Utilisée dans les liens des e-mails (réinitialisation de mot de passe, invitations). Vide = https://<hôte public du proxy>. À renseigner si votre panel et votre proxy n’ont pas le même domaine.',
   'diag.panelUrl.t': 'URL du panel (liens e-mail)',
