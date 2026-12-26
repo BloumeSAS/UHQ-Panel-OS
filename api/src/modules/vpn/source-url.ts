@@ -39,3 +39,31 @@ export function splitSourceUrls(input: string): string[] {
   }
   return out;
 }
+
+/** Sources automatiques enregistrées au plus. */
+export const MAX_SOURCES = 100;
+
+interface SourceKey {
+  id: string;
+  provider: string;
+  url?: string;
+  countries?: string[];
+  pool?: string;
+}
+
+/** Deux sources identiques (même adresse, écrite autrement ou non, et même catégorie) ont la même clé. */
+export function sourceKey(s: Omit<SourceKey, 'id'>): string {
+  const pool = s.pool ?? '';
+  return s.provider === 'url' ? `url|${splitSourceUrls(s.url ?? '').sort().join(' ')}|${pool}` : `gate|${[...(s.countries ?? [])].sort().join(',')}|${pool}`;
+}
+
+/**
+ * Ajoute une source, ou met à jour celle qui existe déjà EN GARDANT son identifiant : ajoutée une 2e fois (ex. pour passer de 20 à « tous »),
+ * la nouvelle était ignorée et ses VPN rattachés à une source inexistante. `null` = trop de sources.
+ */
+export function upsertSource<T extends SourceKey>(list: T[], next: T): { list: T[]; id: string } | null {
+  const key = sourceKey(next);
+  const i = list.findIndex((s) => sourceKey(s) === key);
+  if (i >= 0) return { list: list.map((s, k) => (k === i ? { ...next, id: s.id } : s)), id: list[i].id };
+  return list.length >= MAX_SOURCES ? null : { list: [...list, next], id: next.id };
+}
