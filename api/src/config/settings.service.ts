@@ -12,6 +12,8 @@ import { randomString } from '../common/utils/proxy-format';
  */
 export const SETTING_DEFS = {
   siteName: { def: 'UHQ Panel OS by Bloume.fr', env: undefined, secret: false },
+  /** Description publique (moteurs de recherche, aperçu des liens partagés). Vide = phrase par défaut. */
+  siteDescription: { def: '', env: undefined, secret: false },
   logoUrl: { def: '/static/logo.png', env: undefined, secret: false },
   registrationEnabled: { def: 'false', env: undefined, secret: false },
   defaultLang: { def: 'fr', env: undefined, secret: false },
