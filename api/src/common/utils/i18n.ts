@@ -50,7 +50,8 @@ export function resolveLang(req: any): string {
     .toString()
     .slice(0, 2)
     .toLowerCase();
-  return raw === 'en' ? 'en' : 'fr';
+  // L'API n'a pas de textes en espagnol : anglais.
+  return raw === 'en' || raw === 'es' ? 'en' : 'fr';
 }
 
 /**

@@ -43,7 +43,7 @@ Le projet est développé et maintenu par [Bloume SAS](https://bloume.fr), spons
 | **Sécurité** | 2FA, IP bannies avec bannissement automatique et liste blanche, anti-VPN, limites de débit, journal d'audit |
 | **Exploitation** | Sauvegardes (locales / S3), restauration depuis `/setup`, diagnostic, alertes (Discord, Slack, e-mail), mise à jour en un clic |
 | **Prise en main** | Assistant d'installation, jeton d'installation, visite guidée, données de démo, page de statut publique |
-| **Langues** | Français et anglais, pour le panel et l'API |
+| **Langues** | Français et anglais, pour le panel et l'API ; espagnol pour la plus grande partie du panel |
 
 ## Comparaison
 

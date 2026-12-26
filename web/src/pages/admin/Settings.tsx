@@ -2426,7 +2426,7 @@ function OrdersInvoiceSettingsCard() {
     try {
       // Aperçu des réglages ENREGISTRÉS : on enregistre d'abord pour que l'aperçu reflète le formulaire.
       await addonApi.post('/orders/api/invoice/settings', s);
-      const res = await addonApi.get(`/orders/api/invoice/preview?kind=${kind}&lang=${lang === 'en' ? 'en' : 'fr'}`, { responseType: 'blob' });
+      const res = await addonApi.get(`/orders/api/invoice/preview?kind=${kind}&lang=${lang === 'fr' ? 'fr' : 'en'}`, { responseType: 'blob' });
       const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
       window.open(url, '_blank', 'noopener');
       setTimeout(() => URL.revokeObjectURL(url), 60_000);

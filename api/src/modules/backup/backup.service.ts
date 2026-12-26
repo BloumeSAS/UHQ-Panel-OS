@@ -181,7 +181,7 @@ export class BackupService implements OnModuleInit {
         .notifySystemAlert({
           id: 'backup-failed',
           severity: 'critical',
-          title: this.settings.get('defaultLang') === 'en' ? '🚨 Backup failed' : '🚨 Sauvegarde échouée',
+          title: this.settings.get('defaultLang') === 'fr' ? '🚨 Sauvegarde échouée' : '🚨 Backup failed',
           message: String(err?.message ?? err).slice(0, 300),
           link: '/settings?tab=backups',
         })
