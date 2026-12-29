@@ -4,6 +4,11 @@ Toutes les évolutions d’UHQ Panel OS. [🇬🇧 English](CHANGELOG.md) · �
 
 ## v2.37.x
 
+### v2.37.1 — Dépendances à jour
+- `cron` et `express` déclarés comme dépendances directes de l'API.
+- Mises à jour mineures et correctives des dépendances.
+- [UHQ Panel OS v2.37.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.37.1)
+
 ### v2.37.0 — Import VPN par URL corrigé, panel plus rapide, notes bilingues
 - **VPN** : l'import par URL / abonnement prend toute la liste par défaut (avant : 20 VPN au hasard) ; remettre la même adresse met à jour la source ; résultat de la dernière lecture affiché par source. Les anciennes sources gardent leur limite : mettez « Max » à 0.
 - **Vitesse et référencement** : fichier principal du panel environ 7 fois plus léger, réglage « Description du site », `robots.txt` et plan du site.

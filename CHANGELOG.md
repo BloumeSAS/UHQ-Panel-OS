@@ -4,6 +4,11 @@ All notable changes to UHQ Panel OS. 🇬🇧 English · [🇫🇷 Français](CH
 
 ## v2.37.x
 
+### v2.37.1 — Dependency upkeep
+- `cron` and `express` declared as direct API dependencies.
+- Minor and patch dependency updates.
+- [UHQ Panel OS v2.37.1](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.37.1)
+
 ### v2.37.0 — VPN URL import fixed, faster panel, bilingual release notes
 - **VPN**: URL / subscription import takes the whole list by default (before: 20 random VPNs); adding the same address again updates the source; result of the last read shown per source. Older sources keep their limit: set "Max" to 0.
 - **Speed and SEO**: main panel file about 7 times lighter, "Site description" setting, `robots.txt` and sitemap.
