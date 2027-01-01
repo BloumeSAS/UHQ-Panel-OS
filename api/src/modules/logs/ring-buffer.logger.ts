@@ -2,6 +2,7 @@ import { ConsoleLogger, Injectable, LogLevel } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import { FileAppender } from './file-appender';
 import { requestIdStorage } from '../../common/utils/request-context';
+import { redactText } from '../../common/utils/redact';
 
 export interface LogEntry {
   ts: number;
@@ -47,7 +48,8 @@ export class RingBufferLogger extends ConsoleLogger {
 
   private push(level: LogLevel, message: unknown, context?: string): void {
     const ctx = context ?? this.context;
-    const msg = typeof message === 'string' ? message : JSON.stringify(message);
+    // Identifiants masqués AVANT le tampon, le flux en direct et les fichiers (lisibles par le rôle SUPPORT).
+    const msg = redactText(typeof message === 'string' ? message : JSON.stringify(message));
     const reqId = requestIdStorage.getStore();
     const entry: LogEntry = { ts: Date.now(), level, context: ctx, message: msg, reqId };
     const buf = RingBufferLogger.buffer;
