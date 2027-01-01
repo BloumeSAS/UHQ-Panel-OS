@@ -7,6 +7,7 @@ import { CountryFlag } from '@/components/CountryFlag';
 import { useConfirm } from '@/components/ConfirmDialog';
 import { AddonPageBar } from '@/components/AddonPageBar';
 import { ResellerProxyDialog, PoolProxyRef } from '@/components/ResellerProxyDialog';
+import { useAuth } from '@/lib/auth';
 import { VpnDialog } from '@/components/VpnDialog';
 import { ProxyFileDrop, FileScan } from '@/components/ProxyFileDrop';
 import { api, apiError } from '@/lib/api';
@@ -68,6 +69,8 @@ const SOURCE_TABS = [
 export default function Pool() {
   const t = useT();
   const qc = useQueryClient();
+  // Les identifiants fournisseurs sont réservés aux administrateurs : l'API les masque au support.
+  const isAdmin = useAuth().user?.role === 'ADMIN';
   const confirmDialog = useConfirm();
   const [country, setCountry] = useState('');
   const [protocol, setProtocol] = useState('');
@@ -273,6 +276,7 @@ export default function Pool() {
     if (!proxyUrl) return '';
     try {
       const u = new URL(proxyUrl);
+      if (u.username === '***') return '••••••';
       return u.username ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` : '';
     } catch { return ''; }
   };
@@ -281,7 +285,7 @@ export default function Pool() {
     if (p.url) {
       try {
         const u = new URL(p.url);
-        const creds = u.username ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` : '';
+        const creds = u.username && u.username !== '***' ? `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}` : '';
         return creds ? `${u.hostname}:${u.port}:${creds}` : `${u.hostname}:${u.port}`;
       } catch { return `${p.ip}:${p.port}`; }
     }
@@ -435,10 +439,12 @@ export default function Pool() {
             <RefreshCw className={`h-3.5 w-3.5 ${isFetching || isFetchingLive ? 'animate-spin' : ''}`} />
             Actualiser
           </Button>
-          <Button variant="outline" size="sm" onClick={exportProxies} disabled={exporting} className="h-9 gap-1.5">
-            <Download className="h-3.5 w-3.5" />
-            {t('pool.export')}
-          </Button>
+          {isAdmin && (
+            <Button variant="outline" size="sm" onClick={exportProxies} disabled={exporting} className="h-9 gap-1.5">
+              <Download className="h-3.5 w-3.5" />
+              {t('pool.export')}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -737,7 +743,7 @@ export default function Pool() {
                               <RotateCcw className="h-3.5 w-3.5" />
                             </Button>
                           )}
-                          {resellerActive && p.provider === 'Manual' && (
+                          {isAdmin && resellerActive && p.provider === 'Manual' && (
                             <Button
                               variant="ghost"
                               size="icon"
