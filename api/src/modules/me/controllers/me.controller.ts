@@ -26,6 +26,7 @@ import { BYTES_PER_GB } from '../../../common/utils/units';
 import { AnalyticsService, clampDays, safeTz } from '../../analytics/analytics.service';
 import { SystemService } from '../../system/system.service';
 import { accountStatus } from '../../../common/utils/account-status';
+import { UpdateMyProxyDto } from '../../../common/dto/panel.dto';
 
 type Period = 'week' | 'month' | 'year' | 'all';
 function periodStart(period: Period): Date {
@@ -261,7 +262,7 @@ export class PanelMeController {
   async updateProxy(
     @CurrentUser() me: JwtUser,
     @Param('id') id: string,
-    @Body() dto: { password?: string; allowed_ips?: string; country_filter?: string; blocked_domains?: string },
+    @Body() dto: UpdateMyProxyDto,
   ) {
     const proxy = await this.ownedProxy(me, id);
     const data: any = {};
