@@ -9,6 +9,7 @@ import { TrafficService } from '../traffic/traffic.service';
 import { SettingsService } from '../../config/settings.service';
 import { parseProxyList, buildProxyUrl } from '../../common/utils/proxy-parse';
 import { randomString, isDomainBlocked, requestHosts } from '../../common/utils/proxy-format';
+import { maskProxyUrl } from '../../common/utils/redact';
 import { planBody } from './request-framing';
 import { allowedPortRange } from '../../common/utils/port-validation';
 import { NotificationService } from '../notifications/notification.service';
@@ -1379,13 +1380,13 @@ export class ProxyServerService implements OnModuleDestroy {
     if (n < 2) {
       // Marqué KO en base (même règle qu'un échec de connexion) : sinon le
       // refresh 30 s du cache le remettait aussitôt dans le tirage.
-      this.logger.warn(`TLS refusé par le client via ${upstream.url} — marqué KO`);
+      this.logger.warn(`TLS refusé par le client via ${maskProxyUrl(upstream.url)} — marqué KO`);
       this.prisma.backendProxy
         .update({ where: { id: upstream.id }, data: { isWorking: false } })
         .catch(() => undefined);
       return;
     }
-    this.logger.warn(`🚫 Permanent blacklist (interception TLS suspectée): ${upstream.url}`);
+    this.logger.warn(`🚫 Permanent blacklist (interception TLS suspectée): ${maskProxyUrl(upstream.url)}`);
     this.prisma.backendProxy
       .update({ where: { id: upstream.id }, data: { isWorking: false, isBlacklisted: true } })
       .then(() => this.notificationService.notifyProxyDead(upstream.url, 'Permanent Blacklist: TLS interception suspected'))
@@ -1691,12 +1692,15 @@ export class ProxyServerService implements OnModuleDestroy {
       // promesse "jamais KO" et on rétrécit le pool jusqu'au prochain cycle checker.
       // Le fallback résidentiel gère déjà cette requête individuelle plus bas.
       const isAlwaysOnline = !!upstream.pool && this.alwaysOnlinePoolSet.has(upstream.pool);
-      if (upstream.id !== 'fallback' && !isCustom && !isAlwaysOnline) {
+      // Tunnel VPN dont le relais local a été joint : l'échec vient de la destination demandée (refusée, fermée, injoignable). La santé
+      // du tunnel est suivie par le service VPN ; le noter mort ici laissait une seule requête priver tous les comptes de ce VPN.
+      const destinationOnly = !!socket && (upstream.provider === 'VPN' || upstream.provider === 'VPNGate');
+      if (upstream.id !== 'fallback' && !isCustom && !isAlwaysOnline && !destinationOnly) {
         const msg = String((e as Error)?.message ?? e).toUpperCase();
         const permanent = msg.includes('CODE 400') || msg.includes('CODE 407');
         try {
           if (permanent) {
-            this.logger.warn(`🚫 Permanent blacklist: ${upstream.url}`);
+            this.logger.warn(`🚫 Permanent blacklist: ${maskProxyUrl(upstream.url)}`);
             this.proxyMapCache.delete(upstream.id);
             this.dropFromCache(upstream.id);
             await this.prisma.backendProxy.update({
@@ -1717,7 +1721,7 @@ export class ProxyServerService implements OnModuleDestroy {
             if (!upstream.url.startsWith('vpn://')) void this.notificationService.notifyProxyDead(upstream.url, `Tunnel request failed: ${msg}`);
           }
         } catch (dbErr) {
-          this.logger.error(`DB update failed for ${upstream.url}: ${dbErr}`);
+          this.logger.error(`DB update failed for ${maskProxyUrl(upstream.url)}: ${dbErr}`);
         }
       }
       return null;
