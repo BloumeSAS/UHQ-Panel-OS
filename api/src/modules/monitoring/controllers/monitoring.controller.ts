@@ -32,6 +32,7 @@ import { accountStatus } from '../../../common/utils/account-status';
 import { AuditService } from '../../audit/audit.service';
 import { ERROR_CATALOG } from '../../proxy-engine/error-catalog';
 import { BYTES_PER_GB } from '../../../common/utils/units';
+import { maskProxyUrl, redactText } from '../../../common/utils/redact';
 import { proxySourceOf, proxySourceWhere } from '../../../common/utils/proxy-source';
 
 /**
@@ -289,7 +290,10 @@ export class PanelMonitoringController {
     @Query('limit') limit = '100',
     @Query('page') page = '0',
     @Query('source') source?: string,
+    @CurrentUser() me?: JwtUser,
   ) {
+    // Les identifiants des proxies fournisseurs ne sont montrés qu'aux administrateurs.
+    const masked = me?.role !== 'ADMIN';
     const lim = Math.max(1, Math.min(1000, parseInt(limit, 10) || 100));
     const pg = Math.max(0, parseInt(page, 10) || 0);
     const where: any = proxySourceWhere(source);
@@ -327,7 +331,7 @@ export class PanelMonitoringController {
         is_blacklisted: p.isBlacklisted,
         fail_count: p.failCount,
         latency: p.averageLatency,
-        url: p.url,
+        url: masked ? maskProxyUrl(p.url) : p.url,
         pool: p.pool,
         source: proxySourceOf(p),
       })),
@@ -344,7 +348,7 @@ export class PanelMonitoringController {
   @ApiQuery({ name: 'country', required: false, description: 'Code pays à 2 lettres (ex. FR)' })
   @ApiQuery({ name: 'protocol', required: false, enum: ['http', 'socks4', 'socks5'] })
   @ApiQuery({ name: 'working', required: false, type: Boolean })
-  @Roles('ADMIN', 'SUPPORT')
+  @Roles('ADMIN')
   @Get('proxies/export')
   async exportProxies(
     @Query('format') format = 'standard',
@@ -612,7 +616,7 @@ export class PanelMonitoringController {
   @ApiQuery({ name: 'period', required: false, enum: ['day', 'week', 'month', 'year', 'all'], description: 'Période du rapport de statistiques' })
   @Roles('ADMIN', 'SUPPORT')
   @Get('reports')
-  async reports(@Query('period') period = 'week') {
+  async reports(@Query('period') period = 'week', @CurrentUser() me?: JwtUser) {
     const since = this.periodStart(period);
     const dateFilter = since ? { date: { gte: since } } : undefined;
 
@@ -778,7 +782,7 @@ export class PanelMonitoringController {
       scraper: {
         sources_total: scraperSources.length,
         sources_enabled: scraperSources.filter((s) => s.enabled).length,
-        sources: scraperSources,
+        sources: me?.role === 'ADMIN' ? scraperSources : scraperSources.map((s) => ({ ...s, url: redactText(s.url) })),
       },
     };
   }
