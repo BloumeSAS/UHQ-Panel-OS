@@ -6,7 +6,10 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { WsAdapter } from '@nestjs/platform-ws';
 import helmet from 'helmet';
 import { randomBytes } from 'crypto';
-import { json, urlencoded } from 'express';
+import { urlencoded } from 'express';
+import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcryptjs';
+import { jsonBody } from './common/utils/body-limit';
 import { basename, join } from 'path';
 import { isPublicPath, renderIndex, robotsTxt, sitemapXml } from './common/utils/site-html';
 import { compressedAssets } from './common/utils/static-assets';
@@ -300,9 +303,27 @@ async function bootstrap() {
   });
 
   // Body-parser par défaut de Nest = 100kb → "entity too large" dès qu'on
-  // importe une grosse liste de proxies manuellement depuis le panel.
-  app.use(json({ limit: '25mb' }));
-  app.use(urlencoded({ extended: true, limit: '25mb' }));
+  // importe une grosse liste de proxies manuellement depuis le panel. Les gros
+  // corps ne sont acceptés que des imports identifiés (cf. body-limit.ts).
+  const jwt = app.get(JwtService);
+  app.use(
+    jsonBody({
+      sessionRole: (token) => {
+        try {
+          return jwt.verify<{ role?: string }>(token).role ?? null;
+        } catch {
+          return null;
+        }
+      },
+      masterKey: () => site.get('apiKey') ?? '',
+      apiKeyValid: async (key) => {
+        const rows = await app.get(PrismaService).apiKey.findMany({ where: { keyPrefix: key.slice(0, 12), isActive: true }, select: { keyHash: true } });
+        for (const row of rows) if (await bcrypt.compare(key, row.keyHash)) return true;
+        return false;
+      },
+    }),
+  );
+  app.use(urlencoded({ extended: true, limit: '1mb' }));
 
   app.useWebSocketAdapter(new WsAdapter(app));
   // ID de corrélation par requête (repris de X-Request-Id si fourni, sinon
