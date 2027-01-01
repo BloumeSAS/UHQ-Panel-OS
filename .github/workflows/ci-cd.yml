@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   build:
@@ -57,6 +56,9 @@ jobs:
     name: Build Docker image (${{ matrix.platform }})
     needs: build
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -118,6 +120,9 @@ jobs:
     name: Publish multi-arch manifest
     needs: docker-build
     if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     env:
       # Docker Hub (bloumesas/uhq-panel-os) : secrets DOCKERHUB_USERNAME + DOCKERHUB_TOKEN. Sans eux, seul GHCR est publié.
