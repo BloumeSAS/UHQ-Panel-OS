@@ -58,7 +58,10 @@ RUN npm prune --production --legacy-peer-deps
 FROM alpine:3.25 AS singbox
 ARG TARGETARCH
 ARG SINGBOX_VERSION=1.14.4
-RUN apk add --no-cache curl tar  && case "${TARGETARCH:-amd64}" in arm64) A=arm64;; *) A=amd64;; esac  && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${A}-musl.tar.gz" -o /tmp/sb.tgz  && tar -xzf /tmp/sb.tgz -C /tmp && mv /tmp/sing-box-*/sing-box /sing-box && chmod +x /sing-box
+# Empreintes publiées par GitHub pour cette version : à changer avec SINGBOX_VERSION.
+ARG SINGBOX_SHA256_AMD64=8f7c5f0651238850d96a0e488e5473cd77ec1a0098f63942e943f475a12057ca
+ARG SINGBOX_SHA256_ARM64=b95e25f921dc5e17a4cf13327243d1177642c7e35425bf5372862c477c359f56
+RUN apk add --no-cache curl tar  && case "${TARGETARCH:-amd64}" in arm64) A=arm64; S=${SINGBOX_SHA256_ARM64};; *) A=amd64; S=${SINGBOX_SHA256_AMD64};; esac  && curl -fsSL "https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}/sing-box-${SINGBOX_VERSION}-linux-${A}-musl.tar.gz" -o /tmp/sb.tgz  && echo "$S  /tmp/sb.tgz" | sha256sum -c -  && tar -xzf /tmp/sb.tgz -C /tmp && mv /tmp/sing-box-*/sing-box /sing-box && chmod +x /sing-box
 
 # Alpine 3.22 : dernière version qui fournit postgresql16 (restauration de sauvegardes PGDATA 16) ; node:22-alpine flottant est passé à 3.25.
 FROM node:22-alpine3.22 AS runner
