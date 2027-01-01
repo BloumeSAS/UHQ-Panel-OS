@@ -6,8 +6,10 @@ import {
   IsIn,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
 
@@ -393,4 +395,21 @@ export class ImportProxiesDto {
   @IsString()
   @MaxLength(255)
   countryFormat?: string;
+}
+
+/** Ce qu'un client peut modifier sur SON compte proxy. Un champ absent reste inchangé ; `null` vide la liste correspondante. */
+export class UpdateMyProxyDto {
+  @ApiPropertyOptional({ minLength: 4, maxLength: 128 })
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @MinLength(4)
+  @MaxLength(128)
+  @Matches(/^[^\x00-\x1f\x7f]*$/)
+  password?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(20_000) allowed_ips?: string | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(4_000) country_filter?: string | null;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200_000) blocked_domains?: string | null;
 }
