@@ -7,8 +7,9 @@ import { timingSafeEqual } from 'crypto';
  */
 const SMALL_BYTES = 1024 * 1024;
 
+// Les comptes proxy en font partie : leur liste privée d'amonts peut dépasser 1 Mo.
 const LARGE_ROUTES =
-  /^\/api\/(panel\/(monitoring\/proxies\/import|vpn\/|subusers\/bulk|users\/bulk|settings|backup\/settings\/import)|v1\/nodes\/sync|v2\/(pool\/proxies|accounts\/bulk))/i;
+  /^\/api\/(panel\/(monitoring\/proxies\/import|vpn\/|subusers|users\/bulk|settings|backup\/settings\/import)|v1\/(nodes\/sync|sub-user)|v2\/(pool\/proxies|accounts))/i;
 
 export function largeBodyCandidate(req: Pick<Request, 'path' | 'headers'>): boolean {
   const length = Number(req.headers['content-length'] ?? NaN);
