@@ -32,6 +32,8 @@ test('gros corps : seulement sur un import identifié', async () => {
     assert.equal(await send(importPath, big, { 'x-api-key': 'uhq_abcdefgh-mauvaise' }), 413);
     assert.equal(await send(importPath, big, { authorization: 'Bearer jeton-admin' }), 200);
     assert.equal(await send('/api/v1/nodes/sync', big, { 'x-api-key': 'cle-maitre' }), 200);
+    assert.equal(await send('/api/panel/subusers/abc', big, { authorization: 'Bearer jeton-admin' }), 200);
+    assert.equal(await send('/api/v1/sub-user/update', big, { 'x-api-key': 'cle-maitre' }), 200);
     assert.equal(await send('/api/v2/pool/proxies', big, { authorization: `Bearer ${USER_KEY}` }), 200);
     assert.equal(await send('/api/panel/vpn/import', big, { authorization: `Basic ${Buffer.from('x:cle-maitre').toString('base64')}` }), 200);
     assert.equal(await send('/api/panel/auth/login', big, { authorization: 'Bearer jeton-admin' }), 413);
