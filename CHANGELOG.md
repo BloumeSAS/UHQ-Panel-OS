@@ -4,6 +4,13 @@ All notable changes to UHQ Panel OS. 🇬🇧 English · [🇫🇷 Français](CH
 
 ## v2.37.x
 
+### v2.37.2 — Security hardening
+- **Security**: hardening of the VPN module, addon proxy, request size limits and logs; dependencies up to date in the panel and the 11 addons.
+- **Support role**: supplier credentials hidden, pool export reserved to administrators.
+- OpenVPN tunnels only give access to public Internet addresses.
+- A request to an unreachable destination no longer marks a VPN as dead.
+- [UHQ Panel OS v2.37.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.37.2)
+
 ### v2.37.1 — Dependency upkeep
 - `cron` and `express` declared as direct API dependencies.
 - Minor and patch dependency updates.

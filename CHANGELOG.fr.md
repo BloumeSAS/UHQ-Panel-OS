@@ -4,6 +4,13 @@ Toutes les évolutions d’UHQ Panel OS. [🇬🇧 English](CHANGELOG.md) · �
 
 ## v2.37.x
 
+### v2.37.2 — Sécurité renforcée
+- **Sécurité** : module VPN, relais des addons, taille des requêtes et journaux renforcés ; dépendances à jour dans le panel et les 11 addons.
+- **Rôle support** : identifiants fournisseurs masqués, export du pool réservé aux administrateurs.
+- Les tunnels OpenVPN ne donnent accès qu'à des adresses publiques d'Internet.
+- Une requête vers une destination injoignable ne fait plus passer un VPN pour mort.
+- [UHQ Panel OS v2.37.2](https://github.com/BloumeSAS/UHQ-Panel-OS/releases/tag/v2.37.2)
+
 ### v2.37.1 — Dépendances à jour
 - `cron` et `express` déclarés comme dépendances directes de l'API.
 - Mises à jour mineures et correctives des dépendances.
