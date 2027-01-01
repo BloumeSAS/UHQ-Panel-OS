@@ -2,6 +2,8 @@ import { Injectable, Logger, NestMiddleware } from '@nestjs/common';
 import { Request, Response, NextFunction } from 'express';
 import * as http from 'http';
 import { loadOfficialAddons, OfficialAddonEntry } from './official-addons-registry';
+import { forwardedHeaders } from './forwarded-headers';
+import { getClientIp } from '../../common/utils/client-ip';
 
 /**
  * Reverse-proxy interne `/addon-proxy/:slug/*` → `http://127.0.0.1:<bundlePort>/*`
@@ -88,7 +90,7 @@ export class AddonProxyMiddleware implements NestMiddleware {
         port: entry.bundlePort,
         method: req.method,
         path: targetPath,
-        headers: { ...req.headers, host: `127.0.0.1:${entry.bundlePort}` },
+        headers: { ...forwardedHeaders(req.headers, getClientIp(req)), host: `127.0.0.1:${entry.bundlePort}` },
       },
       (proxyRes) => {
         res.writeHead(proxyRes.statusCode ?? 502, proxyRes.headers);
