@@ -18,8 +18,14 @@ case "$cmd" in
   openvpn)
     id="${1:-}"; dev="${2:-}"
     is_id "$id" && is_dev "$dev" || { echo "arguments invalides" >&2; exit 2; }
-    f="$DIR/$id.ovpn"
-    [ -f "$f" ] || { echo "configuration absente" >&2; exit 2; }
+    src="$DIR/$id.ovpn"
+    [ -f "$src" ] && [ ! -L "$src" ] || { echo "configuration absente" >&2; exit 2; }
+    # Le dossier de données appartient à « app » : on contrôle ET on lance une COPIE que seul root peut modifier.
+    umask 077
+    mkdir -p /run/uhq-vpn
+    f="/run/uhq-vpn/$id.ovpn"
+    rm -f "$f"
+    cat "$src" > "$f"
     # Défense en profondeur : LISTE BLANCHE stricte (le fichier est aussi nettoyé côté panel, mais ce script tourne en root et ne lui fait pas
     # confiance). Hors blocs en ligne autorisés, chaque ligne doit commencer par une directive connue et sans caractère spécial.
     awk '
